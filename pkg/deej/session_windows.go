@@ -113,6 +113,26 @@ func (s *wcaSession) SetVolume(v float32) error {
 	return nil
 }
 
+func (s *wcaSession) ReadVolume() (float32, error) {
+	var level float32
+	err := s.volume.GetMasterVolume(&level)
+	return level, err
+}
+
+func (s *wcaSession) ReadMute() (bool, error) {
+	// Windows writes a four-byte BOOL through the binding's *bool argument.
+	var mute struct {
+		value   bool
+		padding [3]byte
+	}
+	err := s.volume.GetMute(&mute.value)
+	return mute.value, err
+}
+
+func (s *wcaSession) SetMute(mute bool) error {
+	return s.volume.SetMute(mute, s.eventCtx)
+}
+
 func (s *wcaSession) Release() {
 	s.logger.Debug("Releasing audio session")
 
@@ -147,6 +167,25 @@ func (s *masterSession) SetVolume(v float32) error {
 	s.logger.Debugw("Adjusting session volume", "to", fmt.Sprintf("%.2f", v))
 
 	return nil
+}
+
+func (s *masterSession) ReadVolume() (float32, error) {
+	var level float32
+	err := s.volume.GetMasterVolumeLevelScalar(&level)
+	return level, err
+}
+
+func (s *masterSession) ReadMute() (bool, error) {
+	var mute struct {
+		value   bool
+		padding [3]byte
+	}
+	err := s.volume.GetMute(&mute.value)
+	return mute.value, err
+}
+
+func (s *masterSession) SetMute(mute bool) error {
+	return s.volume.SetMute(mute, s.eventCtx)
 }
 
 func (s *masterSession) Release() {

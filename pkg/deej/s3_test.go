@@ -1,0 +1,87 @@
+package deej
+
+import (
+	"encoding/binary"
+	"errors"
+	"testing"
+
+	"go.uber.org/zap"
+)
+
+type s3TestDevice struct {
+	t     *testing.T
+	token uint32
+	step  int
+	s     *SerialIO
+}
+
+func (*s3TestDevice) close() {}
+
+func (p *s3TestDevice) write(report []byte) error {
+	p.t.Helper()
+	if len(report) != s3ReportSize || report[0] != 2 || report[1] != 1 || report[6] != 255 {
+		p.t.Fatalf("invalid initial output report: %x", report)
+	}
+	p.token = binary.LittleEndian.Uint32(report[2:6])
+	if p.token == 0 {
+		p.t.Fatal("missing session token")
+	}
+	return nil
+}
+
+func (p *s3TestDevice) read(report []byte) (bool, error) {
+	p.t.Helper()
+	p.step++
+	clear(report)
+	report[0], report[1] = 1, 1
+	binary.LittleEndian.PutUint32(report[2:6], p.token)
+	binary.LittleEndian.PutUint32(report[6:10], uint32(p.step))
+	binary.LittleEndian.PutUint16(report[10:12], 500)
+	switch p.step {
+	case 1:
+		// A queued report from the previous handle must not drive the mixer.
+		report[2] ^= 1
+	case 2:
+		if p.s.Status().Connected || len(p.s.pending.take()) != 0 {
+			p.t.Fatal("accepted a report with the wrong session token")
+		}
+		report[20] = 255
+		report[24] = 1
+	case 3:
+		events := p.s.pending.take()
+		if !p.s.Status().Connected || len(events) != 5 || !events[0].Snapshot {
+			p.t.Fatalf("expected the first complete report as a snapshot: %+v", events)
+		}
+		if p.s.pending.takeButtons() != 0 {
+			p.t.Fatal("replayed an old button count")
+		}
+		// The press counter wraps. A single press still toggles once.
+		report[20] = 0
+		binary.LittleEndian.PutUint16(report[10:12], 800)
+	case 4:
+		events := p.s.pending.take()
+		if len(events) != 1 || events[0].Snapshot || events[0].PercentValue != 0.8 {
+			p.t.Fatalf("expected new slider movement: %+v", events)
+		}
+		if p.s.pending.takeButtons() != 1 {
+			p.t.Fatal("missed a debounced button press")
+		}
+		binary.LittleEndian.PutUint32(report[6:10], 3)
+		report[20] = 1
+		binary.LittleEndian.PutUint16(report[10:12], 700)
+	case 5:
+		if len(p.s.pending.take()) != 0 || p.s.pending.takeButtons() != 0 {
+			p.t.Fatal("processed a repeated sequence number")
+		}
+		p.s.Reconnect()
+	}
+	return true, nil
+}
+
+func TestS3RejectsOldReportsAndRebasesButtonCounts(t *testing.T) {
+	s := &SerialIO{deej: &Deej{}, logger: zap.NewNop().Sugar(), pending: newLatestSliders(), reconnect: make(chan struct{}, 1)}
+	device := &s3TestDevice{t: t, s: s}
+	if err := s.readS3(device, "DEEJ-123456789ABC", DefaultSettings()); !errors.Is(err, errReconnectRequested) {
+		t.Fatalf("expected the pending read to yield to reconnect, got %v", err)
+	}
+}

@@ -68,14 +68,14 @@ func TestWorkerCoalescesAndSerializesRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.release()
-	d.serial.pending.publish(SliderMoveEvent{0, 0.1, time.Now()})
+	d.serial.pending.publish(SliderMoveEvent{SliderID: 0, PercentValue: 0.1, ReceivedAt: time.Now()})
 	select {
 	case <-first.entered:
 	case <-time.After(time.Second):
 		t.Fatal("worker did not receive initial event")
 	}
 	for n := 0; n < 10000; n++ {
-		d.serial.pending.publish(SliderMoveEvent{0, float32(n) / 9999, time.Now()})
+		d.serial.pending.publish(SliderMoveEvent{SliderID: 0, PercentValue: float32(n) / 9999, ReceivedAt: time.Now()})
 	}
 	m.refreshSessions(true)
 	first.mu.Lock()
@@ -110,7 +110,7 @@ func TestDiscoveryFailureRetainsWorkingTargets(t *testing.T) {
 	old := finder.current
 	finder.fail = true
 	m.discover()
-	m.apply(SliderMoveEvent{0, 0.8, time.Now()}, true)
+	m.apply(SliderMoveEvent{SliderID: 0, PercentValue: 0.8, ReceivedAt: time.Now()}, true)
 	if old.GetVolume() != 0.8 {
 		t.Fatal("working target lost")
 	}
@@ -130,7 +130,7 @@ func TestRefreshDoesNotRetargetStationaryForegroundSlider(t *testing.T) {
 	m.m = map[string][]Session{"first.exe": {first}, "second.exe": {second}}
 	focused := "first.exe"
 	m.foreground = func() ([]string, error) { return []string{focused}, nil }
-	event := SliderMoveEvent{0, 0.4, time.Now()}
+	event := SliderMoveEvent{SliderID: 0, PercentValue: 0.4, ReceivedAt: time.Now()}
 	m.desired[0] = event
 	m.apply(event, true)
 	focused = "second.exe"
@@ -138,7 +138,7 @@ func TestRefreshDoesNotRetargetStationaryForegroundSlider(t *testing.T) {
 	if first.GetVolume() != 0.4 || second.GetVolume() != 0 {
 		t.Fatal("background refresh changed the newly focused app without a slider move")
 	}
-	m.apply(SliderMoveEvent{0, 0.8, time.Now()}, true)
+	m.apply(SliderMoveEvent{SliderID: 0, PercentValue: 0.8, ReceivedAt: time.Now()}, true)
 	if second.GetVolume() != 0.8 {
 		t.Fatal("a new slider movement did not target the foreground app")
 	}

@@ -50,6 +50,8 @@ type sessionMap struct {
 	status            AudioStatus
 	samples           []float64
 	lastRefresh       time.Time
+	s3Feedback        s3Feedback
+	lastS3Feedback    time.Time
 }
 
 func newSessionMap(d *Deej, logger *zap.SugaredLogger, finder SessionFinder) (*sessionMap, error) {
@@ -113,9 +115,13 @@ func (m *sessionMap) run(ready chan<- error) {
 		case <-m.deej.serial.pending.notify:
 			for _, event := range m.deej.serial.pending.take() {
 				m.desired[event.SliderID] = event
-				m.apply(event, true)
+				m.apply(event, !event.Snapshot)
 			}
+			m.handleS3Buttons(m.deej.serial.pending.takeButtons())
 		case <-ticker.C:
+			if m.config.Controller == s3Controller && time.Since(m.lastS3Feedback) >= 250*time.Millisecond {
+				m.updateS3Feedback()
+			}
 			changed := false
 			if f, ok := m.sessionFinder.(interface{ DevicesChanged() bool }); ok {
 				changed = f.DevicesChanged()
@@ -178,7 +184,9 @@ func (m *sessionMap) reapply() {
 	// Do not replay an old value ahead of a newer sample received during discovery.
 	for _, event := range m.deej.serial.pending.take() {
 		m.desired[event.SliderID] = event
-		delete(m.foregroundTargets, event.SliderID)
+		if !event.Snapshot {
+			delete(m.foregroundTargets, event.SliderID)
+		}
 	}
 	for id := 0; id < maxSliders; id++ {
 		if event, ok := m.desired[id]; ok {
@@ -187,18 +195,27 @@ func (m *sessionMap) reapply() {
 	}
 }
 func (m *sessionMap) apply(event SliderMoveEvent, measure bool) {
+	if m.config.Controller == s3Controller && !m.deej.serial.isS3Connected() {
+		return
+	}
 	if measure {
 		delete(m.foregroundTargets, event.SliderID)
 	}
 	applied := false
 	for _, target := range m.config.SliderMapping[event.SliderID] {
-		keys := m.resolveTarget(target)
+		var keys []string
 		if strings.EqualFold(target, "deej.current") {
+			if event.Snapshot {
+				continue
+			}
 			if previous, ok := m.foregroundTargets[event.SliderID]; ok {
 				keys = previous
 			} else {
+				keys = m.resolveTarget(target)
 				m.foregroundTargets[event.SliderID] = append([]string(nil), keys...)
 			}
+		} else {
+			keys = m.resolveTarget(target)
 		}
 		for _, key := range keys {
 			for _, session := range m.m[key] {

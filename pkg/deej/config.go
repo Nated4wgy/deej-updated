@@ -20,6 +20,7 @@ const userConfigFilepath = "config.yaml"
 const maxSliders = 32
 
 type Settings struct {
+	Controller          string           `json:"controller"`
 	SliderMapping       map[int][]string `json:"slider_mapping"`
 	COMPort             string           `json:"com_port"`
 	BaudRate            int              `json:"baud_rate"`
@@ -28,7 +29,7 @@ type Settings struct {
 }
 
 func DefaultSettings() Settings {
-	return Settings{map[int][]string{0: {"master"}}, "COM4", 9600, false, "default"}
+	return Settings{Controller: "serial", SliderMapping: map[int][]string{0: {"master"}}, COMPort: "COM4", BaudRate: 9600, NoiseReductionLevel: "default"}
 }
 func cloneSettings(s Settings) Settings {
 	r := s
@@ -39,10 +40,13 @@ func cloneSettings(s Settings) Settings {
 	return r
 }
 func (s Settings) Validate() error {
-	if strings.TrimSpace(s.COMPort) == "" {
+	if s.Controller != "" && s.Controller != "serial" && s.Controller != s3Controller {
+		return fmt.Errorf("controller must be serial or esp32s3")
+	}
+	if s.Controller != s3Controller && strings.TrimSpace(s.COMPort) == "" {
 		return fmt.Errorf("choose a serial port")
 	}
-	if s.BaudRate < 50 || s.BaudRate > 2000000 {
+	if s.Controller != s3Controller && (s.BaudRate < 50 || s.BaudRate > 2000000) {
 		return fmt.Errorf("baud rate must be between 50 and 2000000")
 	}
 	switch s.NoiseReductionLevel {
@@ -82,6 +86,8 @@ func ParseSettings(data []byte) (Settings, error) {
 		seen[key] = true
 		var err error
 		switch key {
+		case "controller":
+			err = node.Decode(&s.Controller)
 		case "com_port":
 			err = node.Decode(&s.COMPort)
 		case "baud_rate":
@@ -162,7 +168,7 @@ func SaveSettings(filename string, s Settings) error {
 	fields := []struct {
 		key   string
 		value interface{}
-	}{{"slider_mapping", s.SliderMapping}, {"com_port", s.COMPort}, {"baud_rate", s.BaudRate}, {"invert_sliders", s.InvertSliders}, {"noise_reduction", s.NoiseReductionLevel}}
+	}{{"slider_mapping", s.SliderMapping}, {"controller", s.Controller}, {"com_port", s.COMPort}, {"baud_rate", s.BaudRate}, {"invert_sliders", s.InvertSliders}, {"noise_reduction", s.NoiseReductionLevel}}
 	mapping := doc.Content[0]
 	for _, field := range fields {
 		var value yaml.Node

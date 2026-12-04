@@ -26,6 +26,11 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   const saved=await page.evaluate(()=>window.fixture.saved);assert.deepEqual(saved.settings.slider_mapping['0'],['master','deej.current']);assert.equal(saved.expected_revision,'initial');
   await page.getByRole('button',{name:'Dark mode',exact:true}).click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.getByRole('button',{name:'Device & preferences',exact:true}).click();await page.getByRole('button',{name:'Low',exact:true}).click();await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByText('Settings applied',{exact:true}).waitFor();assert.equal((await page.evaluate(()=>window.fixture.saved)).settings.noise_reduction,'low');
+  await page.locator('#controller-type').selectOption('esp32s3');
+  assert.equal(await page.locator('#serial-fields').isHidden(),true);
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();
+  await page.getByText('Settings applied',{exact:true}).waitFor();
+  assert.equal((await page.evaluate(()=>window.fixture.saved)).settings.controller,'esp32s3');
   await page.getByRole('button',{name:'Mixer 5',exact:true}).click();await page.getByRole('button',{name:'Add target to slider 2',exact:true}).click();const hostile='<img src=x onerror=alert(1)>';await page.getByRole('textbox',{name:'Search targets',exact:true}).fill(hostile);await page.locator('#add-manual').click();assert.equal(await page.locator('.target-chips img').count(),0);assert.ok((await page.locator('.target-chips').allTextContents()).some(text=>text.includes(hostile)));
   await page.evaluate(()=>window.fixture.conflict=true);await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByRole('alert').filter({hasText:'settings changed outside this window'}).waitFor();assert.equal(await page.getByRole('button',{name:'Save changes',exact:true}).isEnabled(),true);
   // Revert discards a pending edit and preserves the saved configuration.

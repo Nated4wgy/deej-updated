@@ -1,7 +1,7 @@
 name: Windows build and recovery release
 on:
   push:
-    branches: [master, 'codex/responsive-audio-settings']
+    branches: [master, 'codex/responsive-audio-settings', 'codex/esp32s3-controller']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -39,9 +39,24 @@ jobs:
         run: |
           go test -race ./pkg/deej/...
           if ($LASTEXITCODE -ne 0) { throw 'Race tests failed' }
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: '1.3.1'
+      - name: Build Deej S3 firmware
+        shell: pwsh
+        run: ./scripts/build_firmware.ps1 -InstallDependencies
       - name: Package
         shell: pwsh
-        run: Compress-Archive -Path bin/* -DestinationPath deej-windows-amd64.zip
+        run: |
+          $firmwareFiles = (Get-ChildItem bin/esp32s3 -File | Where-Object Extension -in '.bin', '.md', '.txt').FullName
+          Compress-Archive -Path $firmwareFiles -DestinationPath deej-esp32s3.zip
+          $windowsFiles = (Get-ChildItem bin -File).FullName
+          Compress-Archive -Path $windowsFiles -DestinationPath deej-windows-amd64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deej-esp32s3
+          path: deej-esp32s3.zip
+          retention-days: 90
       - uses: actions/upload-artifact@v4
         with:
           name: deej-windows-amd64
@@ -74,8 +89,8 @@ jobs:
           }
           gh release view $tag --json tagName 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag deej-windows-amd64.zip --clobber
+            gh release upload $tag deej-windows-amd64.zip deej-esp32s3.zip --clobber
           } else {
-            gh release create $tag deej-windows-amd64.zip --target $env:COMMIT --notes "Windows build, source identity and SHA-256 checksums." @releaseArgs
+            gh release create $tag deej-windows-amd64.zip deej-esp32s3.zip --target $env:COMMIT --notes "Windows build, source identity and SHA-256 checksums." @releaseArgs
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }

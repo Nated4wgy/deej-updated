@@ -1,0 +1,56 @@
+# Deej S3 wiring and first test
+
+This build is for the Hailege ESP32-S3 DevKitC-style board (listed as N16R8), five passive sliders, four normally open momentary buttons and a 172 × 320 ST7789 SPI module. Confirm the GPIO and display labels on the delivered boards. The numbers here are **GPIO numbers**, not header pin positions.
+
+| Part | Signal | ESP32-S3 |
+| --- | --- | --- |
+| Slider 1 | Wiper | GPIO4 |
+| Slider 2 | Wiper | GPIO5 |
+| Slider 3 | Wiper | GPIO6 |
+| Slider 4 | Wiper | GPIO7 |
+| Slider 5 | Wiper | GPIO8 |
+| All sliders | Outer terminals | 3V3 and GND |
+| Display | SCL / SCK / CLK | GPIO12 |
+| Display | SDA / DIN / MOSI | GPIO11 |
+| Display | CS | GPIO10 |
+| Display | DC / A0 | GPIO13 |
+| Display | RES / RST | GPIO14 |
+| Display | GND | GND |
+| Display | VCC | 3V3 (verify the module rating) |
+| Display | BL / BLK | Follow the module rating. See below. |
+| Button 1 | Switch to GND | GPIO15 |
+| Button 2 | Switch to GND | GPIO16 |
+| Button 3 | Switch to GND | GPIO17 |
+| Button 4 | Switch to GND | GPIO18 |
+
+- Disconnect USB before wiring. Share ground across the board, sliders, display and buttons. Disconnect the sliders from the old Arduino and its 5 V rail. For each passive fader, connect the wiper to its GPIO and the two ends to 3V3 and GND. Swap the two outer wires if one slider operates backwards, or use Invert sliders in Deej if all five need reversing.
+- The buttons use internal pull-ups. On a four-leg tactile switch, use one contact from each electrically separate side. Use a continuity meter if the pin pairs are unclear.
+- If the display documents BL/BLK as an active-high logic input or a 3.3 V backlight supply with on-module current limiting, connect it to 3V3. If it exposes the raw LED or the rating is unclear, leave BL disconnected until the module pinout is confirmed. Avoid driving a raw backlight from a GPIO. The controller can be tested with the entire display disconnected.
+- Display SDA is SPI data on this module. No MISO wire is needed. The firmware initializes the display in portrait at 172 × 320. Use a simple test pattern if the delivered panel shows clipping or reversed colours. Screen offsets and inversion depend on the module.
+- GPIO19 and GPIO20 remain reserved for native USB. Refer to the [Espressif DevKitC-1 pin table](https://documentation.espressif.com/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html) when matching the board labels.
+
+## Build and upload
+
+Firmware source is in `arduino/deej-s3`. Run `scripts/build_firmware.ps1 -InstallDependencies` with Arduino CLI on PATH for the first build. It pins ESP32 Arduino core 3.3.5, Adafruit BusIO 1.17.4, GFX 1.12.4 and ST7735/ST7789 1.11.0. It compiles only, with output in `bin/esp32s3`.
+
+For an Arduino IDE upload, open `deej-s3.ino` and select **ESP32S3 Dev Module**, **16 MB flash** for the N16R8, and **PSRAM disabled**. Use **USB-OTG (TinyUSB)**, with **USB CDC On Boot**, **USB MSC On Boot** and **USB DFU On Boot** all disabled. Upload over the **USB-to-UART** connector with the board's COM port selected. If it needs manual download mode, hold BOOT, tap RESET, then release BOOT. For normal use move the data cable to the **native USB** connector. Confirm connector markings on this clone before using them.
+
+Run the matching `deej.exe`. In **Device → Controller**, choose **Deej S3 (USB)** and save. Windows should discover the controller without a COM port. A single controller is supported for bring-up. The running mixer keeps its USB serial identity when reconnecting. Restart Deej if intentionally swapping to another S3.
+
+## Bench checks
+
+1. Confirm **Connected** in Windows and on the display. Move sliders one at a time and check direction, full travel and jitter. The displayed **Input** is the physical position, before Windows inversion. **PC** is the reported Windows audio level, or **--** if the channel has no active target or the targets disagree.
+2. Assign audio targets to sliders 1–4 and press the corresponding buttons. Each toggles mute for the active targets of that slider. For a group, it mutes all unless all are already muted. A foreground mapping uses the last target selected by moving that slider. The fifth slider has no mute button. Pressed buttons also light their B1–B4 labels on the screen.
+3. Close Settings and put the PC to sleep. After wake, check that the controller and audio recover without a restart. Repeat with a long sleep, unplug/replug, and board reset. Check that holding a button through a reconnect does not cause a new toggle and that reconnection does not change the foreground app's volume until you move its slider.
+4. Repeat across the usual USB ports and headset changes. Record wake-to-connected time and first successful volume change. The app logs connection transitions and displays the controller ID and held buttons under Diagnostics.
+
+## USB report layout
+
+Vendor HID application collection usage page `0xFF48`, usage `0x44`. Windows handles 64-byte reports including the report ID. Integers are little endian. Byte 1 is protocol version 1 and bytes 2–5 carry the Windows-generated session token in both directions.
+
+| Direction | ID | Remaining fields |
+| --- | --- | --- |
+| S3 → Windows | 1 | Bytes 6–9 sequence, 10–19 five unsigned slider readings (0–1000), 20–23 four wrapping press counters, 24 held button mask |
+| Windows → S3 | 2 | Bytes 6–10 five Windows volume percentages (255 if unavailable), 11 mute mask, 12–61 five 10-byte labels |
+
+Unused bytes are zero. Both sides send a heartbeat every 250 ms and expire a silent peer after 1.5 seconds. The initial input report establishes a fresh slider snapshot and button count baseline. The board stops sending if the host goes silent and waits for fresh feedback. It keeps scanning the controls and never resets solely because Windows is asleep.
