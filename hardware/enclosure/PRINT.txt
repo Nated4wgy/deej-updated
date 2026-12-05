@@ -1,9 +1,17 @@
-DEEJ ENCLOSURE FIT V4
-Dimensions in millimetres.
+DEEJ ENCLOSURE FIT V5 — B103 FADERS
 
-Print the small test pieces first.
-- deej-usb_test.stl: check the connector with your actual cable. The opening is on the left when viewed from outside the rear.
-- deej-screen_test.stl: check that the lit screen is visible, the bezel is covered and the PCB sits on all four pads.
-- deej-button_cap_fit.stl: left to right on the print bed, the caps are 7.7, 8.0, 8.3 and 8.6 mm tall. Try the shortest cap that clicks and releases with the carrier screwed down. The four default caps in deej-button_caps.stl are 8.0 mm tall.
+The supplied B103 drawing calls out two M2 x 0.4 panel threads spaced
+71 +/- 0.2 mm centre to centre. The separate 70 mm dimension is for the
+terminal pattern under the body. The previous lid used 76 mm.
 
-The front window is 35.3 x 19.5, with a 36.5 x 19.5 recess behind it. The PCB footprint used by the model is an unverified 44 x 22 estimate. Four 3.8 mm pads seat the PCB 0.6 mm above the underside of the lid. The guide rails locate the PCB. Thin tape across the rails retains it.
+Print deej-fader_test.stl first. Hold the slider flush against the strip,
+start both M2 screws by hand, then tighten them and check the full stroke
+before printing deej-lid.stl. Use the base, caps and carriers from v4.
+
+The new mounts are round 2.6 mm clearance holes at 71 mm. The stem opening
+is 66 x 4 mm. The extra length accommodates the drawing's maximum travel
+and lever width along the stroke. The closest bridge to each mount is 1.2 mm.
+
+b103-fader-reference.scad is an editable clearance model for this footprint.
+It represents the body, threaded hole locations and moving lever. Body depth
+is a nominal envelope and terminals are omitted.

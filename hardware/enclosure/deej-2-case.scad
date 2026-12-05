@@ -17,16 +17,17 @@ floor_thickness = 2.8;
 wall = 2.8;
 corner_radius = 7;
 
-/* [Five faders - prototype] */
+/* [Five B103 faders] */
 fader_first_x = 20;
 fader_spacing = 26;
 fader_y = 58;
-fader_travel = 60;
-fader_stem_length = 3;
-fader_stem_width = 3.5;
-fader_clearance = 0.5;
-fader_screw_pitch = 76; // Set to 0 for faders with no face mounting screws.
-fader_screw_d = 3.2;
+fader_travel = 60.5; // 60 +/- 0.5 mm per the supplied B103 drawing.
+fader_stem_length = 5.2; // 5 +/- 0.2 mm in the direction of travel.
+fader_stem_width = 3.5; // Retains the previous side-to-side fit.
+fader_clearance = 0.5; // Side-to-side clearance.
+fader_end_clearance = 0.3; // Additional total clearance along the stroke.
+fader_screw_pitch = 71; // Threaded panel mounts. Set to 0 to omit them.
+fader_screw_d = 2.6; // Printed through clearance for M2 x 0.4 screws.
 
 /* [1.47-inch ST7789 display - provisional PCB fit] */
 screen_xy = [170, 85]; // Centre of the rear glass pocket, in landscape.
@@ -85,7 +86,7 @@ button_seat_z = lid_thickness + button_flange_h + button_actuator_h
                 + button_travel_gap + switch_height;
 seam = 0.3;
 slot_size = [fader_stem_width + fader_clearance,
-             fader_travel + fader_stem_length + fader_clearance];
+             fader_travel + fader_stem_length + fader_end_clearance];
 base_depth = case_depth*cos(face_angle);
 rear_height = front_height + case_depth*sin(face_angle);
 pcb_rear_y = base_depth - wall - pcb_rear_gap;
@@ -100,8 +101,8 @@ assert(usb_center_z - usb_opening[1]/2 > floor_thickness &&
        usb_center_z + usb_opening[1]/2 < rear_height-wall*tan(face_angle),
        "USB opening must stay between the floor and top of the rear wall.");
 assert(fader_screw_pitch == 0 ||
-       fader_screw_pitch > slot_size[1] + fader_screw_d + 1,
-       "Fader screw holes need clearance from the slot.");
+       fader_screw_pitch/2 - fader_screw_d/2 - slot_size[1]/2 >= 1.19,
+       "Leave 1.2 mm of plastic between the screw and stem openings.");
 assert(screen_corner_radius >= 0 && 2*screen_corner_radius < min(screen_window),
        "Screen corner radius must fit within the opening.");
 assert(screen_lip_thickness > 0 && screen_lip_thickness < lid_thickness,
