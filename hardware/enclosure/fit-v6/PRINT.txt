@@ -1,0 +1,22 @@
+DEEJ ENCLOSURE FIT V6
+
+The rear-right case screw and tower move 3.5 mm toward the right wall.
+The full 9 mm tower and the screw pilot are retained. The model has about
+1 mm of clearance to the estimated 44 x 22 mm display PCB.
+
+For a quick fit check, print these two pieces:
+  deej-display-base-fit-test.stl
+  deej-display-lid-fit-test.stl
+
+Seat the display in the lid test piece, bring the two test pieces together,
+and start an existing case screw by hand. Check clearance around the board
+and its wire exit before tightening.
+
+For the full enclosure, use deej-base-v6.stl and deej-lid-v6.stl together.
+The other three screw positions are the same. The lid retains the FIT V5
+71 mm B103 fader mounting pitch and the display pocket and bezel lip.
+The base uses the latest rear-clearance and USB layout from the project
+folder. Existing button caps and carriers fit the corresponding mounts.
+
+Source: deej-2-case.scad. Select base, lid, display_base_test or
+display_lid_test in OpenSCAD to export the corresponding piece.
