@@ -14,12 +14,20 @@ type s3TestDevice struct {
 	step          int
 	s             *SerialIO
 	styleReceived bool
+	pagesReceived bool
 }
 
 func (*s3TestDevice) close() {}
 
 func (p *s3TestDevice) write(report []byte) error {
 	p.t.Helper()
+	if report[1] == s3PageReport {
+		p.pagesReceived = true
+		if binary.LittleEndian.Uint32(report[2:6]) != p.token || report[6] != s3Unknown {
+			p.t.Fatalf("invalid pages report: %x", report)
+		}
+		return nil
+	}
 	if report[1] == 2 {
 		p.styleReceived = true
 		if binary.LittleEndian.Uint32(report[2:6]) != p.token || binary.LittleEndian.Uint16(report[6:8]) != 0x07e0 || report[14] != 30 {
@@ -42,7 +50,8 @@ func (p *s3TestDevice) read(report []byte) (bool, error) {
 	p.step++
 	clear(report)
 	report[0], report[1] = 1, 1
-	report[25] = 1
+	report[25] = 3
+	report[26], report[28] = 17, 2
 	binary.LittleEndian.PutUint32(report[2:6], p.token)
 	binary.LittleEndian.PutUint32(report[6:10], uint32(p.step))
 	binary.LittleEndian.PutUint16(report[10:12], 500)
@@ -59,6 +68,10 @@ func (p *s3TestDevice) read(report []byte) (bool, error) {
 	case 3:
 		if !p.styleReceived || !p.s.Status().DisplayStyle {
 			p.t.Fatal("display settings were not sent after capability was received")
+		}
+		status := p.s.Status()
+		if !p.pagesReceived || !status.DisplayPages || !status.SaverEnabled || status.SaverActive || status.SaverSeconds != 17 {
+			p.t.Fatalf("invalid timer telemetry: %+v", status)
 		}
 		events := p.s.pending.take()
 		if !p.s.Status().Connected || len(events) != 5 || !events[0].Snapshot {
@@ -108,6 +121,24 @@ func TestS3DisplayReportUsesReservedBytes(t *testing.T) {
 	if packet[1] != 1 || string(packet[52:62]) != feedback.labels[4] ||
 		packet[62] != 0x9e || packet[63] != 77 {
 		t.Fatalf("invalid display extension: %x", packet[52:])
+	}
+}
+
+func TestS3ExtraPageLayout(t *testing.T) {
+	cfg := DisplaySettings{View: "microphone", Flip: true, FocusSeconds: 2, Screensaver: 75}
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.reportFlags(cfg.initialView()); got != 0xd4 {
+		t.Fatalf("microphone page flags = %#x", got)
+	}
+	page := s3PageFeedback{micPeak: 42, micMuted: true}
+	page.shortcuts[0] = s3ShortcutLabel(ButtonAction{Kind: "mute_slider", Slider: 4})
+	page.shortcuts[3] = "Next screen"
+	report := page.report(42)
+	if report[6] != 42 || report[7] != 1 || string(report[8:15]) != "Mute S5" ||
+		string(report[44:55]) != "Next screen" {
+		t.Fatalf("page fields = %x", report[6:])
 	}
 }
 

@@ -67,10 +67,23 @@ function updateS3Status(serial = {}) {
   $('s3-inactive').textContent = 'Deej S3 is offline. The preview shows your edits and the panel updates when it reconnects.';
  } else if (!serial.display_style) {
   $('s3-inactive').textContent = 'Update the S3 firmware to use panel colours and the GIF screensaver.';
+ } else if (!serial.display_pages) {
+  $('s3-inactive').textContent = 'Update the S3 firmware to use the new pages and live screensaver timer.';
  } else {
   $('s3-inactive').textContent = '';
  }
  $('s3-inactive').hidden = !$('s3-inactive').textContent;
+ updateScreensaverTimer(serial);
+}
+function updateScreensaverTimer(serial) {
+ const timer = $('display-timer-status');
+ timer.hidden = model.controller !== 'esp32s3' || !live || !serial.connected || !serial.display_pages;
+ if (timer.hidden) return;
+ const seconds = Number(serial.saver_seconds || 0);
+ const clock = Math.floor(seconds / 60)+':'+String(seconds % 60).padStart(2,'0');
+ const text = serial.saver_active ? 'Screensaver active' :
+   serial.saver_enabled ? 'Starts in '+clock : 'Screensaver off on panel';
+ if (timer.textContent !== text) timer.textContent = text;
 }
 for (const key of Object.keys(defaultTheme)) {
  $('display-'+key).addEventListener('input', event => {
@@ -86,7 +99,7 @@ $('display-reset').addEventListener('click', () => {
  renderPreview();
  markDirty();
 });
-$('display-idle').addEventListener('change', () => {
+$('display-idle').addEventListener('input', () => {
  model.display.screensaver_seconds = Number($('display-idle').value);
  markDirty();
 });
@@ -110,7 +123,7 @@ function renderPreview() {
  const channel = Number($('preview-channel').value);
  const view = previewFocus ? 'detail' : (model.display.view || 'mixer');
  const theme = model.display.theme;
- const title = {detail:'SLIDER', status:'STATUS', mixer:'MIXER'}[view];
+ const title = {detail:'SLIDER', status:'STATUS', mixer:'MIXER', shortcuts:'SHORTCUTS', microphone:'MICROPHONE'}[view];
  panel.classList.toggle('flipped', model.display.flip);
  for (const key of Object.keys(defaultTheme)) panel.style.setProperty('--lcd-'+key, theme[key]);
  const display = view === 'status' ? html`
@@ -121,6 +134,11 @@ function renderPreview() {
    <div class="lcd-value"><b>${previewValues[channel]}%</b><span>Input</span></div>
    <div class="lcd-horizontal"><i style=${'width:'+previewValues[channel]+'%'}></i></div>
    <small>Slider ${channel+1} of 5</small>
+  </div>` : view === 'shortcuts' ? html`
+  <div class="lcd-shortcuts">${model.buttons.map((action,id) => html`<div><span>Button ${id+1}</span><strong>${previewShortcut(action)}</strong></div>`)}</div>
+  ` : view === 'microphone' ? html`
+  <div class="lcd-detail"><strong>Default microphone</strong><div class="lcd-value"><b>42%</b><span>Sample peak</span></div>
+   <div class="lcd-horizontal"><i style="width:42%"></i></div><small>Input peak</small>
   </div>` : previewValues.map((level, id) => html`
   <div><span>${screenLabel(id)}</span><strong>${level}%</strong>
    <div class=${'lcd-vertical'+(id===4?' muted-meter':'')}><i style=${'height:'+level+'%'}></i></div><small>${id===4?'MUTE':'INPUT'}</small>
@@ -129,6 +147,20 @@ function renderPreview() {
   <div class="lcd-header"><span>${title}</span><span>Preview</span></div>
   <div class=${'lcd-body'+(view==='mixer'?' lcd-columns':'')}>${display}</div>
  `, panel);
+}
+function previewShortcut(action) {
+ switch (action.kind) {
+  case 'mute_slider': return 'Mute S'+(action.slider+1);
+  case 'mute_target': return 'Mute '+(action.value || 'target').replace(/\.exe$/i,'');
+  case 'open_app': return 'Open '+(action.value.split(/[\\/]/).pop() || 'app').replace(/\.exe$/i,'');
+  case 'open_url': return action.value.replace(/^https?:\/\/(?:www\.)?/i,'').split('/')[0] || 'Open website';
+  case 'play_pause': return 'Play / pause';
+  case 'next_screen': return 'Next screen';
+  default: return 'Unassigned';
+ }
+}
+function updateShortcutPreview() {
+ if (model.display.view === 'shortcuts') renderPreview();
 }
 function renderDisplaySettings() {
  updateS3Status(lastStatus?.serial);
@@ -179,6 +211,7 @@ function renderButtons() {
    model.buttons[id] = {kind:select.value, slider:id, value:''};
    markDirty();
    renderButtons();
+   updateShortcutPreview();
    $('button-assignments').children[id].querySelector('select').focus();
   });
   label.append(select);
@@ -190,7 +223,7 @@ function renderButtons() {
    choice.setAttribute('aria-label', 'Slider for button '+(id+1));
    for (let slider = 0; slider < 5; slider++) choice.add(new Option('Slider '+(slider+1), String(slider)));
    choice.value = String(action.slider);
-   choice.addEventListener('change', () => { action.slider = Number(choice.value); markDirty(); });
+   choice.addEventListener('change', () => { action.slider = Number(choice.value); markDirty(); updateShortcutPreview(); });
    target.append(choice);
    row.append(target);
   } else if (['mute_target','open_app','open_url'].includes(action.kind)) {
@@ -206,7 +239,7 @@ function renderButtons() {
     input.placeholder = 'https://';
    }
    input.maxLength = {mute_target:260, open_app:1024, open_url:2048}[action.kind];
-   input.addEventListener('input', () => { action.value = input.value; markDirty(); });
+   input.addEventListener('input', () => { action.value = input.value; markDirty(); updateShortcutPreview(); });
    target.append(input);
    row.append(target);
    if (action.kind === 'open_app') {
@@ -224,6 +257,7 @@ function renderButtons() {
        input.value = path;
        action.value = path;
        markDirty();
+       updateShortcutPreview();
       }
      } catch (error) { showError(error); }
      finally { pickingApplication = false; }
@@ -287,7 +321,7 @@ function renderOptions(){const query=$('target-search').value.trim().toLowerCase
 $('target-search').addEventListener('input',renderOptions);$('add-manual').addEventListener('click',()=>addTarget($('target-search').value));$('picker-close').addEventListener('click',()=>$('picker').close());
 function ask(title,message,action){$('confirm-title').textContent=title;$('confirm-message').textContent=message;$('confirm-yes').textContent=action;return new Promise(resolve=>{const finish=value=>{$('confirm').close();$('confirm-yes').onclick=null;$('confirm-cancel').onclick=null;resolve(value);};$('confirm-yes').onclick=()=>finish(true);$('confirm-cancel').onclick=()=>finish(false);$('confirm').oncancel=()=>finish(false);$('confirm').showModal();});}
 $('revert').addEventListener('click',async()=>{if(await ask('Discard changes?','Reload the saved settings and discard edits in this window.','Discard changes')){try{await native('dirty',false);await load();}catch(error){showError(error);}}});
-async function save(){if(!dirty)return;if(!$('port').checkValidity()||!$('baud').checkValidity()){page('device');$('port').reportValidity();$('baud').reportValidity();return;}clearError();const hadConfig=!!revision;$('save').disabled=true;try{expected=await native('save',{settings:model,expected_revision:revision,startup:$('startup').checked});revision=expected;markDirty(false);hasBackup=hadConfig||hasBackup;$('restore').disabled=!hasBackup;footer(live?'Applying settings…':'Saved locally',live?'Waiting for the mixer.':'Start the mixer to use these settings.');}catch(error){showError(error);$('save').disabled=false;}}
+async function save(){if(!dirty)return;if(!$('display-idle').checkValidity()){page('s3');$('display-idle').reportValidity();return;}if(!$('port').checkValidity()||!$('baud').checkValidity()){page('device');$('port').reportValidity();$('baud').reportValidity();return;}clearError();const hadConfig=!!revision;$('save').disabled=true;try{expected=await native('save',{settings:model,expected_revision:revision,startup:$('startup').checked});revision=expected;markDirty(false);hasBackup=hadConfig||hasBackup;$('restore').disabled=!hasBackup;footer(live?'Applying settings…':'Saved locally',live?'Waiting for the mixer.':'Start the mixer to use these settings.');}catch(error){showError(error);$('save').disabled=false;}}
 $('save').addEventListener('click',save);document.addEventListener('keydown',event=>{if(event.ctrlKey&&event.key.toLowerCase()==='s'){event.preventDefault();save();}});
 $('restore').addEventListener('click',async()=>{if(await ask('Restore previous settings?','Your current file will be kept as config.yaml.before-restore. Unsaved edits in this window will be discarded.','Restore backup')){try{await native('restore',revision);await load();footer('Backup restored','The mixer will reload the restored settings.');}catch(error){showError(error);}}});
 $('open-config').addEventListener('click',async()=>{try{await native('config');footer('Configuration opened','After editing YAML, use Reload configuration to refresh this window.');}catch(error){showError(error);}});$('reload').addEventListener('click',async()=>{if(dirty&&!await ask('Discard changes?','Reload the file and discard unsaved edits.','Reload'))return;try{await native('dirty',false);await load();}catch(error){showError(error);}});$('open-folder').addEventListener('click',()=>native('folder').catch(showError));

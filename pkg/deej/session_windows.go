@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"syscall"
+	"unsafe"
 
 	ole "github.com/go-ole/go-ole"
 
@@ -30,8 +32,17 @@ type masterSession struct {
 	baseSession
 
 	volume *wca.IAudioEndpointVolume
+	peak   *endpointPeakMeter
 
 	eventCtx *ole.GUID
+}
+
+// The pinned go-wca version exposes the meter IID but omits its interface.
+type endpointPeakMeter struct {
+	vtable *struct {
+		ole.IUnknownVtbl
+		getPeakValue uintptr
+	}
 }
 
 func newWCASession(
@@ -175,6 +186,18 @@ func (s *masterSession) ReadVolume() (float32, error) {
 	return level, err
 }
 
+func (s *masterSession) ReadPeak() (float32, error) {
+	if s.peak == nil {
+		return 0, errors.New("microphone peak meter unavailable")
+	}
+	var peak float32
+	hr, _, _ := syscall.SyscallN(s.peak.vtable.getPeakValue, uintptr(unsafe.Pointer(s.peak)), uintptr(unsafe.Pointer(&peak)))
+	if int32(hr) < 0 {
+		return 0, ole.NewError(hr)
+	}
+	return peak, nil
+}
+
 func (s *masterSession) ReadMute() (bool, error) {
 	var mute struct {
 		value   bool
@@ -190,7 +213,9 @@ func (s *masterSession) SetMute(mute bool) error {
 
 func (s *masterSession) Release() {
 	s.logger.Debug("Releasing audio session")
-
+	if s.peak != nil {
+		(*ole.IUnknown)(unsafe.Pointer(s.peak)).Release()
+	}
 	s.volume.Release()
 }
 

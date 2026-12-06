@@ -18,6 +18,8 @@ const (
 	s3ReportSize    = 64
 	s3Version       = 1
 	s3DisplayReport = 2
+	s3PageReport    = 3
+	s3ShortcutWidth = 12
 	s3Unknown       = 255
 	s3Heartbeat     = 250 * time.Millisecond
 	s3Stall         = 1500 * time.Millisecond
@@ -29,6 +31,9 @@ type s3Input struct {
 	presses      [s3Buttons]byte
 	held         byte
 	displayStyle bool
+	displayPages bool
+	saverSeconds uint16
+	saverFlags   byte
 }
 
 type s3Feedback struct {
@@ -37,10 +42,17 @@ type s3Feedback struct {
 	muted   byte
 	flags   byte
 	focus   byte
+	pages   s3PageFeedback
+}
+
+type s3PageFeedback struct {
+	micPeak   byte
+	micMuted  bool
+	shortcuts [s3Buttons]string
 }
 
 func emptyS3Feedback() s3Feedback {
-	return s3Feedback{volumes: [s3Sliders]byte{s3Unknown, s3Unknown, s3Unknown, s3Unknown, s3Unknown}}
+	return s3Feedback{volumes: [s3Sliders]byte{s3Unknown, s3Unknown, s3Unknown, s3Unknown, s3Unknown}, pages: s3PageFeedback{micPeak: s3Unknown}}
 }
 
 func decodeS3Input(report []byte, token uint32) (s3Input, error) {
@@ -65,6 +77,11 @@ func decodeS3Input(report []byte, token uint32) (s3Input, error) {
 	}
 	input.held = report[24]
 	input.displayStyle = report[25]&1 != 0
+	input.displayPages = report[25]&2 != 0
+	if input.displayPages {
+		input.saverSeconds = binary.LittleEndian.Uint16(report[26:28])
+		input.saverFlags = report[28] & 3
+	}
 	return input, nil
 }
 
@@ -75,17 +92,32 @@ func (f s3Feedback) report(token uint32) [s3ReportSize]byte {
 	out[11] = f.muted
 	out[62], out[63] = f.flags, f.focus
 	for i, label := range f.labels {
-		start := 12 + i*10
-		for _, r := range label {
-			if start == 12+(i+1)*10 {
-				break
-			}
-			if r < 32 || r > 126 {
-				r = '?'
-			}
-			out[start] = byte(r)
-			start++
+		writeS3Text(out[12+i*10:12+(i+1)*10], label)
+	}
+	return out
+}
+
+func writeS3Text(dst []byte, label string) {
+	for i, r := range []rune(label) {
+		if i >= len(dst) {
+			break
 		}
+		if r < 32 || r > 126 {
+			r = '?'
+		}
+		dst[i] = byte(r)
+	}
+}
+
+func (p s3PageFeedback) report(token uint32) [s3ReportSize]byte {
+	out := [s3ReportSize]byte{2, s3PageReport}
+	binary.LittleEndian.PutUint32(out[2:6], token)
+	out[6] = p.micPeak
+	if p.micMuted {
+		out[7] = 1
+	}
+	for i, label := range p.shortcuts {
+		writeS3Text(out[8+i*s3ShortcutWidth:8+(i+1)*s3ShortcutWidth], label)
 	}
 	return out
 }
@@ -143,13 +175,12 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 	}
 
 	var buffer [s3ReportSize]byte
-	var last, lastHeartbeat, lastStyle, connectedAt time.Time
-	var previousStyle [s3ReportSize]byte
+	var last, lastHeartbeat, lastStyle, lastPages, connectedAt time.Time
+	var previousStyle, previousFeedback, previousPages [s3ReportSize]byte
 	style := cfg.Display.styleReport(token)
 	var previous s3Input
 	var lastPositions [s3Sliders]float32
 	feedback := emptyS3Feedback()
-	previousFeedback := feedback
 	opened := time.Now()
 	for {
 		select {
@@ -179,12 +210,15 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 		if feedback.flags == 0 {
 			feedback.flags = cfg.Display.reportFlags(cfg.Display.initialView())
 		}
-		if now.Sub(lastHeartbeat) >= s3Heartbeat || feedback != previousFeedback {
-			report := feedback.report(token)
+		if !previous.displayPages && (feedback.flags&0x40 != 0 || feedback.flags&3 == displayShortcuts) {
+			feedback.flags &^= 0x43 // Older panels fall back to Mixer.
+		}
+		report := feedback.report(token)
+		if now.Sub(lastHeartbeat) >= s3Heartbeat || report != previousFeedback {
 			if err := p.write(report[:]); err != nil {
 				return fmt.Errorf("write Deej S3 report: %w", err)
 			}
-			lastHeartbeat, previousFeedback = now, feedback
+			lastHeartbeat, previousFeedback = now, report
 		}
 		if previous.displayStyle {
 			if style != previousStyle || now.Sub(lastStyle) >= 2*time.Second {
@@ -192,6 +226,15 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 					return fmt.Errorf("write Deej S3 display settings: %w", err)
 				}
 				lastStyle, previousStyle = now, style
+			}
+		}
+		if previous.displayPages {
+			pages := feedback.pages.report(token)
+			if pages != previousPages || now.Sub(lastPages) >= 2*time.Second {
+				if err := p.write(pages[:]); err != nil {
+					return fmt.Errorf("write Deej S3 pages: %w", err)
+				}
+				lastPages, previousPages = now, pages
 			}
 		}
 		ok, err := p.read(buffer[:])
@@ -228,7 +271,9 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 		}
 		s.mu.Lock()
 		s.status = SerialStatus{Connected: true, Port: "Deej S3", Positions: positions, LastFrame: last,
-			DeviceID: strings.TrimPrefix(id, "DEEJ-"), Buttons: input.held, DisplayStyle: input.displayStyle, s3Token: token}
+			DeviceID: strings.TrimPrefix(id, "DEEJ-"), Buttons: input.held,
+			DisplayStyle: input.displayStyle, DisplayPages: input.displayPages, SaverSeconds: input.saverSeconds,
+			SaverActive: input.saverFlags&1 != 0, SaverEnabled: input.saverFlags&2 != 0, s3Token: token}
 		s.mu.Unlock()
 		for i, value := range positions {
 			if first || util.SignificantlyDifferent(lastPositions[i], value, cfg.NoiseReductionLevel) {

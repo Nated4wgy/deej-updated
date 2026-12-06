@@ -68,8 +68,12 @@ func openHIDPath(path string, access uint32) (windows.Handle, error) {
 	if err != nil {
 		return 0, err
 	}
-	return windows.CreateFile(name, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
-		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
+	// Metadata-only probes can coexist. One mixer owns report I/O for the collection.
+	var share uint32
+	if access == 0 {
+		share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE
+	}
+	return windows.CreateFile(name, access, share, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
 }
 
 func s3Identity(handle windows.Handle) string {
@@ -127,6 +131,9 @@ func openS3(preferred string) (s3Connection, string, error) {
 		return nil, "", errors.New("Waiting for Deej S3")
 	}
 	handle, err := openHIDPath(selected, windows.GENERIC_READ|windows.GENERIC_WRITE)
+	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		return nil, "", errors.New("Deej S3 is in use by another mixer. Quit the other Deej instance to connect")
+	}
 	if err != nil {
 		return nil, "", err
 	}

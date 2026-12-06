@@ -3,6 +3,9 @@ package deej
 import (
 	"errors"
 	"math"
+	"net/url"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -50,7 +53,13 @@ func (m *sessionMap) updateS3Feedback() {
 	feedback := emptyS3Feedback()
 	feedback.flags = m.config.Display.reportFlags(m.s3View)
 	feedback.focus = m.s3Focus
+	for id, action := range m.config.Buttons {
+		feedback.pages.shortcuts[id] = s3ShortcutLabel(action)
+	}
 	if m.deej.serial.isS3Connected() {
+		if m.s3View == displayMicrophone {
+			feedback.pages.micPeak, feedback.pages.micMuted = m.readS3Mic()
+		}
 		for id := range feedback.volumes {
 			mapping := m.config.SliderMapping[id]
 			switch len(mapping) {
@@ -99,6 +108,47 @@ func (m *sessionMap) updateS3Feedback() {
 	m.statusMu.Unlock()
 }
 
+func s3ShortcutLabel(action ButtonAction) string {
+	switch action.Kind {
+	case "mute_slider":
+		return "Mute S" + strconv.Itoa(action.Slider+1)
+	case "mute_target":
+		return "Mute " + strings.TrimSuffix(strings.TrimSpace(action.Value), ".exe")
+	case "open_app":
+		return "Open " + strings.TrimSuffix(filepath.Base(action.Value), ".exe")
+	case "open_url":
+		if u, err := url.Parse(strings.TrimSpace(action.Value)); err == nil && u.Hostname() != "" {
+			return strings.TrimPrefix(u.Hostname(), "www.")
+		}
+		return "Open website"
+	case "play_pause":
+		return "Play / pause"
+	case "next_screen":
+		return "Next screen"
+	default:
+		return "Unassigned"
+	}
+}
+
+func (m *sessionMap) readS3Mic() (byte, bool) {
+	for _, session := range m.m["mic"] {
+		meter, ok := session.(interface {
+			ReadPeak() (float32, error)
+			ReadMute() (bool, error)
+		})
+		if !ok {
+			continue
+		}
+		muted, _ := meter.ReadMute()
+		peak, err := meter.ReadPeak()
+		if err != nil || peak < 0 || peak > 1 || math.IsNaN(float64(peak)) {
+			return s3Unknown, muted
+		}
+		return byte(peak*100 + 0.5), muted
+	}
+	return s3Unknown, false
+}
+
 func (m *sessionMap) s3DisplayFeedback(connectedAt time.Time) s3Feedback {
 	m.statusMu.Lock()
 	defer m.statusMu.Unlock()
@@ -133,7 +183,14 @@ func (m *sessionMap) handleS3Buttons(presses []buttonPress) {
 			err = toggleMute(m.s3AudioTargets([]string{key}, -1))
 			m.focusS3Target(key)
 		case "next_screen":
-			m.s3View = (m.s3View + 1) % displayViewCount
+			pages := displayViewCount
+			if !m.deej.serial.Status().DisplayPages {
+				pages = displayShortcuts
+			}
+			if m.s3View >= pages {
+				m.s3View = displayMixer
+			}
+			m.s3View = (m.s3View + 1) % pages
 			m.noteS3Focus(-1)
 		case "open_app", "open_url", "play_pause":
 			select {

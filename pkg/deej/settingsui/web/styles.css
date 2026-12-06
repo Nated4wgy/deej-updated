@@ -133,6 +133,7 @@ dialog::backdrop { background: #14192a66; }
 .s3-display { display: grid; grid-template-columns: minmax(170px,1fr) minmax(220px,1.55fr); align-items: start; gap: 15px 18px; }
 .display-controls { display: grid; align-content: start; gap: 8px; }
 .check-field { display: flex; align-items: center; gap: 7px; min-height: 29px; }
+.timer-state { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .palette-heading { display: flex; justify-content: space-between; align-items: center; }
 .palette { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
 .color-field { display: grid; gap: 3px; }
@@ -174,6 +175,10 @@ dialog::backdrop { background: #14192a66; }
 .lcd-value b { font-size: 34px; }
 .lcd-keys { display: grid; grid-template-columns: repeat(4,1fr); gap: 6px; }
 .lcd-keys b { padding: 6px 0; background: var(--lcd-track); text-align: center; }
+.lcd-shortcuts { display: grid; height: 100%; grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: repeat(2,1fr); gap: 5px; padding: 6px; }
+.lcd-shortcuts > div { display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 4px 6px; min-width: 0; background: var(--lcd-track); }
+.lcd-shortcuts span { font-size: 10px; text-transform: uppercase; }
+.lcd-shortcuts strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .button-assignments { display: grid; gap: 5px; margin-top: 8px; }
 .button-assignment { display: grid; grid-template-columns: minmax(155px,1fr) minmax(130px,1fr) auto; gap: 10px; align-items: end; padding-block: 5px; border-bottom: 1px solid var(--line); }
 .button-assignment:last-child { border-bottom: 0; padding-bottom: 0; }

@@ -1,7 +1,8 @@
 // Included after DisplayState and the display queue are declared.
 constexpr uint8_t displayConfigured = 0x80;
 constexpr uint8_t mixerView = 0, detailView = 1, statusView = 2;
-constexpr uint8_t saverView = 3;
+constexpr uint8_t shortcutsView = 3, microphoneView = 4, saverView = 254;
+constexpr const char *pageTitle[] = {"MIXER", "SLIDER", "STATUS", "SHORTCUTS", "MICROPHONE"};
 constexpr uint16_t green = 0x6e97;
 
 uint16_t mix565(uint16_t from, uint16_t to, unsigned amount) {
@@ -149,6 +150,54 @@ void drawStatus(Adafruit_ST7789 &tft, const DisplayState &state) {
   tft.print("Held buttons");
 }
 
+void drawShortcuts(Adafruit_ST7789 &tft, const DisplayState &state) {
+  const DisplayPalette palette{state.style};
+  tft.fillRect(0, 24, 320, 148, state.style.background);
+  for (int id = 0; id < buttons; ++id) {
+    const int x = 7 + 156 * (id % 2);
+    const int y = 32 + 68 * (id / 2);
+    const bool down = (state.held & (1 << id)) != 0;
+    tft.fillRect(x, y, 150, 62, palette.track);
+    tft.setTextColor(down ? state.style.accent : palette.dimText);
+    tft.setTextSize(1);
+    tft.setCursor(x + 5, y + 9);
+    tft.printf("BUTTON %u", id + 1);
+    tft.setTextColor(state.style.text);
+    tft.setTextSize(2);
+    tft.setCursor(x + 4, y + 32);
+    tft.print(state.pages.shortcuts[id][0] ? state.pages.shortcuts[id] : "Unassigned");
+  }
+}
+
+void drawMicrophone(Adafruit_ST7789 &tft, const DisplayState &state, bool redraw) {
+  const DisplayPalette palette{state.style};
+  const bool available = state.connected && state.pages.micPeak <= 100;
+  const uint8_t level = available && !state.pages.micMuted ? state.pages.micPeak : 0;
+  if (redraw) {
+    tft.fillRect(0, 24, 320, 148, state.style.background);
+    tft.setTextSize(2);
+    tft.setTextColor(state.style.text);
+    tft.setCursor(12, 39);
+    tft.print("Default microphone");
+    tft.setTextSize(1);
+    tft.setCursor(12, 148);
+    tft.print("Input peak");
+  }
+  char value[5] = "--";
+  if (available) snprintf(value, sizeof(value), "%u%%", unsigned(level));
+  tft.setCursor(12, 71);
+  tft.setTextSize(4);
+  tft.setTextColor(state.style.text, state.style.background);
+  tft.printf("%-4s", value);
+  tft.setCursor(143, 82);
+  tft.setTextSize(2);
+  tft.setTextColor(state.pages.micMuted ? state.style.muted : palette.dimText, state.style.background);
+  tft.printf("%-14s", state.pages.micMuted ? "Muted" : available ? "Unmuted" : "Unavailable");
+  const int fill = level * 296 / 100;
+  if (fill) tft.fillRect(12, 120, fill, 14, state.style.accent);
+  if (fill < 296) tft.fillRect(12 + fill, 120, 296 - fill, 14, palette.track);
+}
+
 bool audioDisplayChanged(const DisplayState &a, const DisplayState &b, int id) {
   return shownLevel(a, id) != shownLevel(b, id) ||
          hasAudioLevel(a, id) != hasAudioLevel(b, id) ||
@@ -179,13 +228,13 @@ void runDisplay(void *) {
     const uint8_t flags = state.feedback.displayFlags;
     const bool configured = flags & displayConfigured;
     const uint8_t rotation = configured && (flags & 4) ? 3 : 1;
-    uint8_t view = configured ? flags & 3 : mixerView;
-    if (view > statusView) view = mixerView;
+    uint8_t view = configured ? (flags & 3) | ((flags & 0x40) >> 4) : mixerView;
+    if (view > microphoneView) view = mixerView;
     const uint32_t focusMs = (configured ? ((flags >> 3) & 7) : 2) * 1000;
     const bool newSession = state.connected != last.connected ||
                             state.feedback.token != last.feedback.token;
     const bool styleChanged = memcmp(&state.style, &last.style, sizeof(state.style)) != 0;
-    if (previousView == 255 || newSession || styleChanged || last.held != state.held ||
+    if (previousView == 255 || newSession || styleChanged || state.held || last.held != state.held ||
         last.feedback.displayFlags != flags || last.feedback.focus != state.feedback.focus) lastActivity = now;
     if (previousView == 255 || newSession) {
       memcpy(motionBaseline, state.position, sizeof(motionBaseline));
@@ -223,8 +272,10 @@ void runDisplay(void *) {
 
     const bool rotated = previousRotation != rotation;
     if (rotated) tft.setRotation(rotation);
-    const bool idle = state.style.idleSeconds && !state.held &&
-                      now - lastActivity >= uint32_t(state.style.idleSeconds) * 1000;
+    const uint32_t idleMs = uint32_t(state.style.idleSeconds) * 1000;
+    const uint32_t elapsed = now - lastActivity;
+    const uint32_t remaining = elapsed < idleMs ? (idleMs - elapsed + 999) / 1000 : 0;
+    const bool idle = idleMs && !state.held && !focusPending && elapsed >= idleMs;
     if (idle) {
       if (!saverOpen) {
         saverOpen = saver.openFLASH(const_cast<uint8_t *>(meterGIF), sizeof(meterGIF), drawSaverLine);
@@ -248,6 +299,7 @@ void runDisplay(void *) {
         }
         last = state;
         previousView = saverView;
+        saverStatus.store(saverOpen ? 0x030000 : (0x020000 | state.style.idleSeconds), std::memory_order_relaxed);
         previousRotation = rotation;
         vTaskDelay(pdMS_TO_TICKS(20));
         continue;
@@ -258,9 +310,10 @@ void runDisplay(void *) {
       saver.close();
       saverOpen = false;
     }
+    saverStatus.store(idleMs ? (0x020000 | (idle ? state.style.idleSeconds : remaining)) : 0, std::memory_order_relaxed);
     const bool redraw = rotated || styleChanged || previousView != view;
     if (redraw || newSession) {
-      drawHeader(tft, state, view == mixerView ? "MIXER" : view == detailView ? "SLIDER" : "STATUS");
+      drawHeader(tft, state, pageTitle[view]);
     }
     if (view == mixerView) {
       for (int id = 0; id < sliders; ++id) {
@@ -276,6 +329,15 @@ void runDisplay(void *) {
       }
       drawnSlider = activeSlider;
       drawnLiveInput = liveInput;
+    } else if (view == shortcutsView) {
+      if (redraw || newSession || last.held != state.held ||
+          memcmp(last.pages.shortcuts, state.pages.shortcuts, sizeof(state.pages.shortcuts)) != 0) {
+        drawShortcuts(tft, state);
+      }
+    } else if (view == microphoneView) {
+      if (redraw || newSession || last.pages.micPeak != state.pages.micPeak || last.pages.micMuted != state.pages.micMuted) {
+        drawMicrophone(tft, state, redraw);
+      }
     } else if (redraw || newSession || last.held != state.held) {
       drawStatus(tft, state);
     }

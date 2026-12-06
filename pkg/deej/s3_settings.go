@@ -12,6 +12,8 @@ const (
 	displayMixer byte = iota
 	displayDetail
 	displayStatus
+	displayShortcuts
+	displayMicrophone
 	displayViewCount
 )
 
@@ -26,17 +28,15 @@ type DisplaySettings struct {
 
 func (d DisplaySettings) validate() error {
 	switch d.View {
-	case "", "mixer", "detail", "status":
+	case "", "mixer", "detail", "status", "shortcuts", "microphone":
 	default:
-		return fmt.Errorf("choose Mixer, Detail or Status for the display")
+		return fmt.Errorf("choose a supported display page")
 	}
 	if d.FocusSeconds > 7 {
 		return fmt.Errorf("display focus duration must be between 0 and 7 seconds")
 	}
-	switch d.Screensaver {
-	case 0, 30, 60, 120, 300, 600:
-	default:
-		return fmt.Errorf("choose a supported screensaver delay")
+	if d.Screensaver > 600 {
+		return fmt.Errorf("screensaver delay must be between 0 and 600 seconds")
 	}
 	for _, color := range d.Theme.colors() {
 		if _, err := rgb565(color); err != nil {
@@ -60,13 +60,17 @@ func (d DisplaySettings) initialView() byte {
 		return displayDetail
 	case "status":
 		return displayStatus
+	case "shortcuts":
+		return displayShortcuts
+	case "microphone":
+		return displayMicrophone
 	default:
 		return displayMixer
 	}
 }
 
 func (d DisplaySettings) reportFlags(view byte) byte {
-	flags := byte(0x80) | view | d.FocusSeconds<<3
+	flags := byte(0x80) | (view & 3) | ((view & 4) << 4) | d.FocusSeconds<<3
 	if d.Flip {
 		flags |= 1 << 2
 	}

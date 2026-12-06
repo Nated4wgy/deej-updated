@@ -54,6 +54,12 @@ func (sf *wcaSessionFinder) GetAllSessions() (sessions []Session, resultErr erro
 			continue
 		}
 		s, err := sf.getMasterSession(device, spec.key)
+		if err == nil && spec.flow == wca.ECapture {
+			var peak *endpointPeakMeter
+			if device.Activate(wca.IID_IAudioMeterInformation, wca.CLSCTX_ALL, nil, &peak) == nil {
+				s.peak = peak
+			}
+		}
 		device.Release()
 		if err != nil {
 			sf.logger.Debugw("Default endpoint unavailable", "target", spec.key, "error", err)

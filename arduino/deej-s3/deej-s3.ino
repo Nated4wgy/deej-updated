@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <atomic>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include <AnimatedGIF.h>
@@ -52,8 +53,17 @@ struct StyleReport {
   DisplayStyle style;
 };
 
+constexpr uint8_t shortcutWidth = 12;
+struct PageReport {
+  uint32_t token = 0;
+  uint8_t micPeak = noAudio;
+  bool micMuted = false;
+  char shortcuts[buttons][shortcutWidth + 1] = {};
+};
+
 struct DisplayState {
   DisplayStyle style;
+  PageReport pages;
   Feedback feedback;
   uint8_t position[sliders] = {};
   uint8_t held = 0;
@@ -77,6 +87,8 @@ USBHID hid;
 QueueHandle_t feedbackQueue;
 QueueHandle_t displayQueue;
 QueueHandle_t styleQueue;
+QueueHandle_t pageQueue;
+std::atomic<uint32_t> saverStatus{0};
 
 class ControllerHID : public USBHIDDevice {
  public:
@@ -93,6 +105,21 @@ class ControllerHID : public USBHIDDevice {
       next.style = {get16(data + 5), get16(data + 7), get16(data + 9), get16(data + 11),
                     get16(data + 13)};
       if (next.token && next.style.idleSeconds <= 600) xQueueOverwrite(styleQueue, &next);
+      return;
+    }
+    if (data[0] == 3 && pageQueue) {
+      PageReport next;
+      next.token = get32(data + 1);
+      next.micPeak = data[5] <= 100 ? data[5] : noAudio;
+      next.micMuted = (data[6] & 1) != 0;
+      for (int i = 0; i < buttons; ++i) {
+        for (int j = 0; j < shortcutWidth; ++j) {
+          const uint8_t ch = data[7 + i * shortcutWidth + j];
+          if (!ch) break;
+          next.shortcuts[i][j] = ch >= 32 && ch <= 126 ? char(ch) : '?';
+        }
+      }
+      if (next.token) xQueueOverwrite(pageQueue, &next);
       return;
     }
     if (data[0] != protocolVersion) return;
@@ -137,6 +164,7 @@ Button button[buttons];
 uint16_t position[sliders] = {};
 Feedback feedback;
 DisplayStyle displayStyle;
+PageReport pageData;
 uint32_t sequence = 0, lastSent = 0;
 uint8_t sent[payloadSize] = {};
 
@@ -158,7 +186,11 @@ void sendInput(uint32_t now, uint8_t held) {
   }
   for (int i = 0; i < buttons; ++i) packet[19 + i] = button[i].count;
   packet[23] = held;
-  packet[24] = 1;  // Supports the display settings output report.
+  packet[24] = 3;  // Display settings, extra pages and screensaver telemetry.
+  const uint32_t timer = saverStatus.load(std::memory_order_relaxed);
+  packet[25] = timer;
+  packet[26] = timer >> 8;
+  packet[27] = timer >> 16;
   bool changed = memcmp(packet + 19, sent + 19, 5) != 0 || get32(sent + 1) != feedback.token;
   for (int i = 0; i < sliders; ++i) {
     int previous = sent[9 + i * 2] | (sent[10 + i * 2] << 8);
@@ -186,6 +218,7 @@ void setup() {
   feedbackQueue = xQueueCreate(1, sizeof(Feedback));
   displayQueue = xQueueCreate(1, sizeof(DisplayState));
   styleQueue = xQueueCreate(1, sizeof(StyleReport));
+  pageQueue = xQueueCreate(1, sizeof(PageReport));
   if (displayQueue) xTaskCreate(runDisplay, "display", 4096, nullptr, 1, nullptr);
   if (!feedbackQueue) return;
 
@@ -220,6 +253,11 @@ void loop() {
   DisplayState state;
   state.feedback = feedback;
   state.style = displayStyle;
+  PageReport nextPage;
+  if (pageQueue && xQueueReceive(pageQueue, &nextPage, 0) && online && nextPage.token == feedback.token) {
+    pageData = nextPage;
+  }
+  if (online && pageData.token == feedback.token) state.pages = pageData;
   state.connected = online;
   state.held = held;
   for (int i = 0; i < sliders; ++i) state.position[i] = (position[i] + 5) / 10;

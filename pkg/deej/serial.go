@@ -99,6 +99,10 @@ type SerialStatus struct {
 	DeviceID     string    `json:"device_id,omitempty"`
 	Buttons      byte      `json:"buttons,omitempty"`
 	DisplayStyle bool      `json:"display_style,omitempty"`
+	DisplayPages bool      `json:"display_pages,omitempty"`
+	SaverSeconds uint16    `json:"saver_seconds,omitempty"`
+	SaverActive  bool      `json:"saver_active,omitempty"`
+	SaverEnabled bool      `json:"saver_enabled,omitempty"`
 	s3Token      uint32
 }
 type SerialIO struct {

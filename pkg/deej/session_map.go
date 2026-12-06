@@ -131,8 +131,16 @@ func (m *sessionMap) run(ready chan<- error) {
 			}
 			m.handleS3Buttons(m.deej.serial.pending.takeButtons())
 		case <-ticker.C:
-			if m.config.Controller == s3Controller && time.Since(m.lastS3Feedback) >= 250*time.Millisecond {
-				m.updateS3Feedback()
+			if m.config.Controller == s3Controller {
+				if time.Since(m.lastS3Feedback) >= 250*time.Millisecond {
+					m.updateS3Feedback()
+				} else if m.s3View == displayMicrophone && m.deej.serial.isS3Connected() {
+					peak, muted := m.readS3Mic()
+					m.statusMu.Lock()
+					m.s3Feedback.pages.micPeak = peak
+					m.s3Feedback.pages.micMuted = muted
+					m.statusMu.Unlock()
+				}
 			}
 			changed := false
 			if f, ok := m.sessionFinder.(interface{ DevicesChanged() bool }); ok {

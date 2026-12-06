@@ -14,7 +14,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
    window.fixture={settings:{slider_mapping:{0:['master'],1:['discord.exe']},com_port:'COM4',baud_rate:9600,invert_sliders:false,noise_reduction:'default'},revision:'initial',startup:false,ports:['COM4','COM7'],filename:'C:/Deej/config.yaml',version:'test-preview',has_backup:true,live:true,saved:null,conflict:false};
    window.chrome={webview:{postMessage:message=>{const req=JSON.parse(message);const f=window.fixture;let result=null,error='';switch(req.method){
     case 'initial':result={settings:structuredClone(f.settings),revision:f.revision,startup:f.startup,ports:f.ports,filename:f.filename,version:f.version,has_backup:f.has_backup};break;
-    case 'status':result={live:f.live,status:{serial:{connected:true,port:f.settings.controller==='esp32s3'?'Deej S3':'COM4',device_id:f.settings.controller==='esp32s3'?'TEST-S3':'',display_style:f.settings.controller==='esp32s3',positions:[.3,.5,.8,0,1],last_frame:new Date().toISOString()},audio:{targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
+    case 'status':result={live:f.live,status:{serial:{connected:true,port:f.settings.controller==='esp32s3'?'Deej S3':'COM4',device_id:f.settings.controller==='esp32s3'?'TEST-S3':'',display_style:f.settings.controller==='esp32s3',display_pages:f.settings.controller==='esp32s3',saver_enabled:true,saver_seconds:25,positions:[.3,.5,.8,0,1],last_frame:new Date().toISOString()},audio:{targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
     case 'save':if(f.conflict){error='settings changed outside this window';break;}f.saved=structuredClone(req.params);f.settings=structuredClone(req.params.settings);f.startup=req.params.startup;f.revision='saved';result=f.revision;break;
     case 'ports':result=f.ports;break;
     case 'browse_app':result='C:/Tools/player.exe';break;
@@ -48,7 +48,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.locator('#display-muted').fill('#75204f');
   assert.equal(await page.locator('#lcd').evaluate(el=>el.style.getPropertyValue('--lcd-accent')),'#3456ef');
   assert.equal(await page.locator('#hex-accent').textContent(),'#3456EF');
-  await page.locator('#display-idle').selectOption('120');
+  await page.locator('#display-idle').fill('75');
+  await page.locator('#display-timer-status').filter({hasText:'Starts in 0:25'}).waitFor();
   await page.getByLabel('Button 1',{exact:true}).selectOption('mute_target');
   await page.getByLabel('Audio target',{exact:true}).fill('mic');
   await page.getByLabel('Button 2',{exact:true}).selectOption('open_app');
@@ -57,11 +58,16 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.getByLabel('Button 3',{exact:true}).selectOption('open_url');
   await page.getByLabel('URL',{exact:true}).fill('https://example.com/');
   await page.getByLabel('Button 4',{exact:true}).selectOption('next_screen');
+  await page.locator('#display-view').selectOption('shortcuts');
+  await page.locator('.lcd-shortcuts').filter({hasText:'Next screen'}).waitFor();
+  await page.locator('#display-view').selectOption('microphone');
+  await page.locator('.lcd-detail').filter({hasText:'Sample peak'}).waitFor();
+  await page.locator('#display-view').selectOption('status');
   await page.getByRole('button',{name:'Save changes',exact:true}).click();
   await page.getByText('Settings applied',{exact:true}).waitFor();
   const customized=(await page.evaluate(()=>window.fixture.saved)).settings;
   assert.deepEqual(customized.display,{
-   view:'status',flip:true,focus_seconds:3,labels:['Desk','','','',''],screensaver_seconds:120,
+   view:'status',flip:true,focus_seconds:3,labels:['Desk','','','',''],screensaver_seconds:75,
    theme:{accent:'#3456ef',background:'#101018',text:'#efebef',muted:'#75204f'}
   });
   assert.deepEqual(customized.buttons.map(({kind,value})=>[kind,value]),[
