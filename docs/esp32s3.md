@@ -37,6 +37,10 @@ For an Arduino IDE upload, open `deej-s3.ino` and select **ESP32S3 Dev Module**,
 
 Run the matching `deej.exe`. In **Device → Controller**, choose **Deej S3 (USB)** and save. Windows should discover the controller without a COM port. A single controller is supported for bring-up. The running mixer keeps its USB serial identity when reconnecting. Restart Deej if intentionally swapping to another S3.
 
+## Boot loop before USB connects
+
+If the serial log repeats `XMC flash startup fail`, check the flash ID with esptool. For the 16 MB chip reporting manufacturer `0x20` and device `0x7018`, see the [chip-specific recovery bootloader](../hardware/esp32s3-xmc-207018/README.md).
+
 ## Bench checks
 
 1. Confirm **Connected** in Windows and on the display. Move sliders one at a time and check direction, full travel and jitter. The displayed **Input** is the physical position, before Windows inversion. **PC** is the reported Windows audio level, or **--** if the channel has no active target or the targets disagree.
