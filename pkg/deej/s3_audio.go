@@ -123,6 +123,8 @@ func s3ShortcutLabel(action ButtonAction) string {
 		return "Open website"
 	case "play_pause":
 		return "Play / pause"
+	case "switch_output":
+		return "Swap output"
 	case "next_screen":
 		return "Next screen"
 	default:
@@ -192,7 +194,7 @@ func (m *sessionMap) handleS3Buttons(presses []buttonPress) {
 			}
 			m.s3View = (m.s3View + 1) % pages
 			m.noteS3Focus(-1)
-		case "open_app", "open_url", "play_pause":
+		case "open_app", "open_url", "play_pause", "switch_output":
 			select {
 			case m.buttonActions <- buttonJob{press: press, action: action}:
 				continue

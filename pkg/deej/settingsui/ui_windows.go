@@ -9,6 +9,7 @@ import (
 	"github.com/jchv/go-webview2/pkg/edge"
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+	"github.com/omriharel/deej/pkg/deej"
 	"github.com/omriharel/deej/pkg/deej/util"
 	"go.bug.st/serial"
 	"golang.org/x/sys/windows"
@@ -134,6 +135,8 @@ func Show(filename, executable, version string) (resultErr error) {
 			}
 		case "ports":
 			value, err = serial.GetPortsList()
+		case "audio_outputs":
+			value, err = deej.ListAudioOutputs()
 		case "browse_app":
 			dialog := walk.FileDialog{
 				Title:  "Choose an application",

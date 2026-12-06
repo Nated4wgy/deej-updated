@@ -34,7 +34,7 @@ func TestS3DisplayAndActionsRoundTrip(t *testing.T) {
 	s.Buttons = [4]ButtonAction{
 		{Kind: "mute_target", Value: "mic"},
 		{Kind: "open_url", Value: "https://example.com/path"},
-		{Kind: "play_pause"},
+		{Kind: "switch_output", OutputA: "headphones-id", OutputB: "speaker-id"},
 		{Kind: "next_screen"},
 	}
 	file := filepath.Join(t.TempDir(), "config.yaml")
@@ -54,6 +54,9 @@ func TestS3DisplayAndActionsRoundTrip(t *testing.T) {
 		{Kind: "open_url", Value: "https://user@example.com"},
 		{Kind: "open_app", Value: "notepad.exe"},
 		{Kind: "mute_slider", Slider: 5},
+		{Kind: "switch_output", OutputA: "headphones-id"},
+		{Kind: "switch_output", OutputA: "headphones-id", OutputB: " HEADPHONES-ID "},
+		{Kind: "switch_output", OutputA: "headphones-id", OutputB: "speaker\x00-id"},
 	} {
 		if action.validate() == nil {
 			t.Errorf("accepted invalid action %+v", action)

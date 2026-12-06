@@ -106,9 +106,11 @@ func rgb565(color string) (uint16, error) {
 }
 
 type ButtonAction struct {
-	Kind   string `json:"kind" yaml:"kind"`
-	Slider int    `json:"slider" yaml:"slider,omitempty"`
-	Value  string `json:"value" yaml:"value,omitempty"`
+	Kind    string `json:"kind" yaml:"kind"`
+	Slider  int    `json:"slider" yaml:"slider,omitempty"`
+	Value   string `json:"value" yaml:"value,omitempty"`
+	OutputA string `json:"output_a,omitempty" yaml:"output_a,omitempty"`
+	OutputB string `json:"output_b,omitempty" yaml:"output_b,omitempty"`
 }
 
 func defaultButtonActions() (buttons [s3Buttons]ButtonAction) {
@@ -122,6 +124,16 @@ func (a ButtonAction) validate() error {
 	value := strings.TrimSpace(a.Value)
 	switch a.Kind {
 	case "", "none", "play_pause", "next_screen":
+	case "switch_output":
+		first, second := strings.TrimSpace(a.OutputA), strings.TrimSpace(a.OutputB)
+		if first == "" || second == "" || strings.EqualFold(first, second) {
+			return fmt.Errorf("choose two different audio outputs")
+		}
+		for _, id := range []string{first, second} {
+			if len(id) > 1024 || strings.ContainsAny(id, "\x00\r\n") {
+				return fmt.Errorf("invalid audio output identifier")
+			}
+		}
 	case "mute_slider":
 		if a.Slider < 0 || a.Slider >= s3Sliders {
 			return fmt.Errorf("choose a slider between 1 and 5")

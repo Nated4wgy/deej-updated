@@ -30,14 +30,15 @@ type service struct {
 	startup                       startupStore
 }
 type initialState struct {
-	Settings    deej.Settings `json:"settings"`
-	Revision    string        `json:"revision"`
-	ConfigError string        `json:"config_error"`
-	Filename    string        `json:"filename"`
-	Version     string        `json:"version"`
-	Ports       []string      `json:"ports"`
-	Startup     bool          `json:"startup"`
-	HasBackup   bool          `json:"has_backup"`
+	Settings     deej.Settings      `json:"settings"`
+	Revision     string             `json:"revision"`
+	ConfigError  string             `json:"config_error"`
+	Filename     string             `json:"filename"`
+	Version      string             `json:"version"`
+	Ports        []string           `json:"ports"`
+	AudioOutputs []deej.AudioOutput `json:"audio_outputs"`
+	Startup      bool               `json:"startup"`
+	HasBackup    bool               `json:"has_backup"`
 }
 
 func (s *service) initial() (initialState, error) {
@@ -55,6 +56,7 @@ func (s *service) initial() (initialState, error) {
 			state.ConfigError = err.Error()
 		}
 	}
+	state.AudioOutputs, _ = deej.ListAudioOutputs()
 	state.Ports, _ = serial.GetPortsList()
 	if state.Ports == nil {
 		state.Ports = []string{}

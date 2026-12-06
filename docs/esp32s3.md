@@ -51,6 +51,8 @@ Open **Display & buttons** in the Windows app. Set the default screen, optional 
 
 Each of the four buttons can mute a mapped slider or an individual target, open an executable, open an HTTP or HTTPS URL, send the Windows Play/Pause key, or cycle through the available screens. Next screen changes the current view. The default screen is read from settings when the Windows mixer starts.
 
+To alternate between headphones and speakers, choose **Switch audio output** under **Display & buttons → Button assignments**, select the two playback devices, and save. If a third device is currently active, the first press selects the first configured output. Deej switches the Windows defaults for regular playback. Apps assigned to a specific output and the separate default communications device use their own settings. If a device is disconnected, reconnect it before switching to it.
+
 The **Panel colours** controls set the meter, background, text and mute colours. The optional **GIF screensaver** plays a built-in meter animation. Set its idle delay from 1 to 600 seconds, or enter 0 to turn it off. The Windows page shows the controller’s countdown. Moving a slider or pressing a button wakes the panel. Colour and screensaver settings require the matching firmware.
 
 ## Updating a board with the XMC recovery bootloader

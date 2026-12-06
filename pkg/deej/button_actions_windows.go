@@ -18,6 +18,9 @@ func runSystemButtonAction(action ButtonAction) error {
 	if err := action.validate(); err != nil {
 		return err
 	}
+	if action.Kind == "switch_output" {
+		return toggleWindowsOutput(strings.TrimSpace(action.OutputA), strings.TrimSpace(action.OutputB))
+	}
 	if action.Kind == "play_pause" {
 		inputs := [2]win.KEYBD_INPUT{
 			{Type: win.INPUT_KEYBOARD, Ki: win.KEYBDINPUT{WVk: 0xb3}},

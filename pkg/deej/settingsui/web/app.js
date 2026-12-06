@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 let rpcID=0;const pending=new Map();
 function native(method,params=null){return new Promise((resolve,reject)=>{const id=++rpcID;const timeout=setTimeout(()=>{pending.delete(id);reject(new Error('Deej did not respond. Please reopen the window.'));},method==='browse_app'?300000:10000);pending.set(id,{resolve,reject,timeout});window.chrome.webview.postMessage(JSON.stringify({id,method,params}));});}
 window.deejReceive=response=>{const item=pending.get(response.id);if(!item)return;clearTimeout(item.timeout);pending.delete(response.id);if(response.error)item.reject(new Error(response.error));else item.resolve(response.result);};
+let audioOutputs = [];
 let model=null,revision='',dirty=false,count=5,expected='',hasBackup=false,live=false,lastStatus=null,activeSlider=0,available=[],targetFingerprint=null;
 const builtins=[
  {key:'master',label:'Master volume',description:'Default output device',icon:'M'},
@@ -50,7 +51,7 @@ function renderCards() {
 function updatePositions(status){const serial=status.serial||{};const positions=serial.positions||[];const fresh=live&&serial.connected&&Date.now()-Date.parse(serial.last_frame)<3000;document.querySelectorAll('.slider-card').forEach(card=>{const id=Number(card.dataset.slider);const known=fresh&&id<positions.length;const value=known?Math.max(0,Math.min(100,Math.round(positions[id]*100))):null;const position=card.querySelector('.position');position.replaceChildren(document.createTextNode(value===null?'—':String(value)));const unit=document.createElement('small');unit.textContent='%';position.append(unit);card.querySelector('.meter-fill').style.width=(value||0)+'%';const meter=card.querySelector('.meter');if(value===null)meter.removeAttribute('aria-valuenow');else meter.setAttribute('aria-valuenow',String(value));});}
 function setPorts(ports){$('ports').replaceChildren();(ports||[]).forEach(port=>{const option=document.createElement('option');option.value=port;$('ports').append(option);});}
 function showControllerFields(){const s3=model.controller==='esp32s3';$('controller-type').value=s3?'esp32s3':'serial';$('serial-fields').hidden=s3;$('port').disabled=s3;$('baud').disabled=s3;}
-async function load(){const state=await native('initial');model=state.settings;model.display ||= defaultDisplay();model.display.theme=Object.fromEntries(Object.entries(defaultTheme).map(([key,value])=>[key,model.display.theme?.[key]||value]));model.display.screensaver_seconds ||= 0;model.buttons ||= defaultButtons();endPreviewFocus();revision=state.revision;hasBackup=state.has_backup;count=cardCount();showControllerFields();$('port').value=model.com_port;$('baud').value=model.baud_rate;$('invert').checked=model.invert_sliders;$('startup').checked=state.startup;$('file-path').textContent=state.filename;$('version').textContent='Deej · '+(state.version.startsWith('dev-')?state.version.slice(0,11):state.version);$('version').title=state.version;$('restore').disabled=!hasBackup;setPorts(state.ports);renderNoise();renderCards();renderDisplaySettings();dirty=false;markDirty(false);expected='';clearError();if(state.config_error)showError(new Error('The config could not be loaded: '+state.config_error+'. Use Advanced YAML or restore a backup.'));footer('All changes saved','');if(!revision)markDirty();}
+async function load(){const state=await native('initial');model=state.settings;audioOutputs=state.audio_outputs || [];model.display ||= defaultDisplay();model.display.theme=Object.fromEntries(Object.entries(defaultTheme).map(([key,value])=>[key,model.display.theme?.[key]||value]));model.display.screensaver_seconds ||= 0;model.buttons ||= defaultButtons();endPreviewFocus();revision=state.revision;hasBackup=state.has_backup;count=cardCount();showControllerFields();$('port').value=model.com_port;$('baud').value=model.baud_rate;$('invert').checked=model.invert_sliders;$('startup').checked=state.startup;$('file-path').textContent=state.filename;$('version').textContent='Deej · '+(state.version.startsWith('dev-')?state.version.slice(0,11):state.version);$('version').title=state.version;$('restore').disabled=!hasBackup;setPorts(state.ports);renderNoise();renderCards();renderDisplaySettings();dirty=false;markDirty(false);expected='';clearError();if(state.config_error)showError(new Error('The config could not be loaded: '+state.config_error+'. Use Advanced YAML or restore a backup.'));footer('All changes saved','');if(!revision)markDirty();}
 
 const defaultTheme = {accent:'#ffbf00', background:'#101018', text:'#efebef', muted:'#ff5958'};
 function updateThemeInputs() {
@@ -109,7 +110,8 @@ const defaultButtons = () => Array.from({length:4}, (_, slider) => ({kind:'mute_
 const buttonKinds = [
  ['none','Unassigned'], ['mute_slider','Mute / unmute a slider'],
  ['mute_target','Mute / unmute an audio target'], ['open_app','Open an application'],
- ['open_url','Open a website'], ['play_pause','Play / pause'], ['next_screen','Next screen']
+ ['open_url','Open a website'], ['play_pause','Play / pause'],
+ ['switch_output','Switch audio output'], ['next_screen','Next screen']
 ];
 let previewValues = [64, 38, 72, 55, 24];
 let previewFocus = false, previewTimer = 0, pickingApplication = false;
@@ -155,6 +157,7 @@ function previewShortcut(action) {
   case 'open_app': return 'Open '+(action.value.split(/[\\/]/).pop() || 'app').replace(/\.exe$/i,'');
   case 'open_url': return action.value.replace(/^https?:\/\/(?:www\.)?/i,'').split('/')[0] || 'Open website';
   case 'play_pause': return 'Play / pause';
+  case 'switch_output': return 'Swap output';
   case 'next_screen': return 'Next screen';
   default: return 'Unassigned';
  }
@@ -194,9 +197,40 @@ function renderButtonTargets() {
  const keys = new Set([...builtins.map(target => target.key), ...Object.values(model.slider_mapping).flat(), ...available]);
  $('button-targets').replaceChildren(...[...keys].map(key => new Option(friendly(key), key)));
 }
+function audioOutputPicker(action, key, caption, buttonID) {
+ const label = document.createElement('label');
+ label.textContent = caption;
+ const choice = document.createElement('select');
+ choice.setAttribute('aria-label', caption+' for button '+(buttonID+1));
+ choice.add(new Option('Choose an output', ''));
+ for (const output of audioOutputs) {
+  choice.add(new Option(output.name+(output.available ? '' : ' (unavailable)'), output.id));
+ }
+ const saved = action[key] || '';
+ const matching = audioOutputs.find(output => output.id.toLowerCase() === saved.toLowerCase());
+ if (saved && !matching) choice.add(new Option('Saved output (unavailable)', saved));
+ choice.value = matching?.id || saved;
+ choice.addEventListener('change', () => {
+  action[key] = choice.value;
+  markDirty();
+ });
+ label.append(choice);
+ return label;
+}
+$('refresh-audio-outputs').addEventListener('click', async event => {
+ const button = event.currentTarget;
+ button.disabled = true;
+ try {
+  audioOutputs = await native('audio_outputs') || [];
+  clearError();
+  renderButtons();
+ } catch (error) { showError(error); }
+ finally { button.disabled = false; }
+});
 function renderButtons() {
  const list = $('button-assignments');
  list.replaceChildren();
+ $('refresh-audio-outputs').hidden = !model.buttons.some(action => action.kind === 'switch_output');
  renderButtonTargets();
  model.buttons.forEach((action, id) => {
   const row = document.createElement('div');
@@ -217,7 +251,11 @@ function renderButtons() {
   label.append(select);
   row.append(label);
   const target = document.createElement('label');
-  if (action.kind === 'mute_slider') {
+  if (action.kind === 'switch_output') {
+   row.classList.add('output-assignment');
+   row.append(audioOutputPicker(action, 'output_a', 'First output', id),
+              audioOutputPicker(action, 'output_b', 'Second output', id));
+  } else if (action.kind === 'mute_slider') {
    target.textContent = 'Slider';
    const choice = document.createElement('select');
    choice.setAttribute('aria-label', 'Slider for button '+(id+1));
