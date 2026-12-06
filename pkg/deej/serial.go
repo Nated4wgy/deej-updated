@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,13 +18,15 @@ type SliderMoveEvent struct {
 	SliderID     int
 	PercentValue float32
 	ReceivedAt   time.Time
+	Snapshot     bool
 }
 
 // latestSliders bounds pending work to one value per physical slider, never a FIFO of old movements.
 type latestSliders struct {
-	mu     sync.Mutex
-	values map[int]SliderMoveEvent
-	notify chan struct{}
+	mu      sync.Mutex
+	values  map[int]SliderMoveEvent
+	notify  chan struct{}
+	buttons []buttonPress
 }
 
 func newLatestSliders() *latestSliders {
@@ -38,6 +41,42 @@ func (q *latestSliders) publish(e SliderMoveEvent) {
 	default:
 	}
 }
+
+const maxPendingButtons = 16
+
+type buttonPress struct {
+	id       int
+	token    uint32
+	received time.Time
+}
+
+func (q *latestSliders) publishButton(press buttonPress) {
+	q.mu.Lock()
+	if len(q.buttons) < maxPendingButtons {
+		q.buttons = append(q.buttons, press)
+	}
+	q.mu.Unlock()
+	select {
+	case q.notify <- struct{}{}:
+	default:
+	}
+}
+
+func (q *latestSliders) takeButtons() []buttonPress {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	pressed := q.buttons
+	q.buttons = nil
+	return pressed
+}
+
+func (q *latestSliders) discard() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	clear(q.values)
+	q.buttons = nil
+}
+
 func (q *latestSliders) take() []SliderMoveEvent {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -52,11 +91,19 @@ func (q *latestSliders) take() []SliderMoveEvent {
 }
 
 type SerialStatus struct {
-	Connected bool      `json:"connected"`
-	Port      string    `json:"port"`
-	Error     string    `json:"error,omitempty"`
-	Positions []float32 `json:"positions"`
-	LastFrame time.Time `json:"last_frame"`
+	Connected    bool      `json:"connected"`
+	Port         string    `json:"port"`
+	Error        string    `json:"error,omitempty"`
+	Positions    []float32 `json:"positions"`
+	LastFrame    time.Time `json:"last_frame"`
+	DeviceID     string    `json:"device_id,omitempty"`
+	Buttons      byte      `json:"buttons,omitempty"`
+	DisplayStyle bool      `json:"display_style,omitempty"`
+	DisplayPages bool      `json:"display_pages,omitempty"`
+	SaverSeconds uint16    `json:"saver_seconds,omitempty"`
+	SaverActive  bool      `json:"saver_active,omitempty"`
+	SaverEnabled bool      `json:"saver_enabled,omitempty"`
+	s3Token      uint32
 }
 type SerialIO struct {
 	deej    *Deej
@@ -76,6 +123,8 @@ type SerialIO struct {
 	// everStreamed remembers whether this controller has actually provided
 	// frames, so a change-only firmware is not repeatedly reconnected on idle.
 	everStreamed bool
+	s3ID         string
+	suspended    atomic.Bool
 }
 
 func NewSerialIO(d *Deej, logger *zap.SugaredLogger) (*SerialIO, error) {
@@ -88,6 +137,7 @@ func (s *SerialIO) Status() SerialStatus {
 	result.Positions = append([]float32(nil), s.status.Positions...)
 	return result
 }
+
 // Reconnect asks the serial owner to reopen the currently configured port.
 // A full channel means a reconnect is already pending; never block the tray
 // or a Windows power notification callback while trying to request another.
@@ -129,7 +179,10 @@ func (s *SerialIO) run() {
 	// Windows reports resume even if the old COM handle still looks valid.
 	// Never close it from that callback: wake the owner and let its bounded
 	// Read finish before it releases and reopens the connection.
-	unsubscribe, subscriptionErr := subscribeSystemResume(s.Reconnect)
+	unsubscribe, subscriptionErr := subscribeSystemPower(func(suspended bool) {
+		s.suspended.Store(suspended)
+		s.Reconnect()
+	})
 	if subscriptionErr != nil {
 		s.logger.Warnw("Windows resume notifications unavailable; serial watchdog still active", "error", subscriptionErr)
 	} else {
@@ -137,6 +190,7 @@ func (s *SerialIO) run() {
 	}
 
 	backoff := time.Second
+	var lastS3Error string
 	for {
 		select {
 		case <-s.stop:
@@ -144,6 +198,39 @@ func (s *SerialIO) run() {
 		default:
 		}
 		cfg := s.deej.config.Snapshot()
+		if s.suspended.Load() {
+			select {
+			case <-s.stop:
+				return
+			case <-s.reconnect:
+			case <-time.After(250 * time.Millisecond):
+			}
+			continue
+		}
+		if cfg.Controller == s3Controller {
+			err := s.runS3(cfg)
+			s.pending.discard()
+			message := "Reconnecting"
+			if err != nil && !errors.Is(err, errReconnectRequested) {
+				message = err.Error()
+			}
+			s.mu.Lock()
+			s.status = SerialStatus{Port: "Deej S3", Error: message}
+			s.mu.Unlock()
+			if message != lastS3Error {
+				s.logger.Infow("Deej S3 connection", "state", message)
+				lastS3Error = message
+			}
+			select {
+			case <-s.stop:
+				return
+			case <-s.reload:
+			case <-s.reconnect:
+			case <-time.After(500 * time.Millisecond):
+			}
+			continue
+		}
+		s.s3ID = ""
 		p, err := serial.Open(cfg.COMPort, &serial.Mode{BaudRate: cfg.BaudRate})
 		if err != nil {
 			s.mu.Lock()
@@ -274,6 +361,7 @@ func parseSliderFrame(line string) ([]int, error) {
 	}
 	return values, nil
 }
+
 const (
 	// The stock firmware emits frames approximately every 10 ms. Several
 	// seconds without a valid frame means the connection is almost certainly
@@ -285,7 +373,7 @@ const (
 )
 
 var (
-	errReconnectRequested = errors.New("serial reconnect requested")
+	errReconnectRequested  = errors.New("serial reconnect requested")
 	errSerialStreamStalled = errors.New("serial controller stopped sending valid frames")
 )
 
@@ -316,7 +404,7 @@ func (s *SerialIO) readConnection(p serial.Port, cfg Settings) error {
 			return errReconnectRequested
 		case <-s.reload:
 			next := s.deej.config.Snapshot()
-			if next.COMPort != cfg.COMPort || next.BaudRate != cfg.BaudRate {
+			if next.Controller == s3Controller || next.COMPort != cfg.COMPort || next.BaudRate != cfg.BaudRate {
 				return nil
 			}
 			cfg = next
@@ -352,7 +440,7 @@ func (s *SerialIO) readConnection(p serial.Port, cfg Settings) error {
 				positions[id] = value
 				if util.SignificantlyDifferent(previous[id], value, cfg.NoiseReductionLevel) {
 					previous[id] = value
-					s.pending.publish(SliderMoveEvent{id, value, received})
+					s.pending.publish(SliderMoveEvent{SliderID: id, PercentValue: value, ReceivedAt: received})
 				}
 			}
 			s.mu.Lock()

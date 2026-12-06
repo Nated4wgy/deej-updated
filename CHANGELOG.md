@@ -2,6 +2,14 @@
 
 Notable user-facing changes to the Windows 11 edition of deej.
 
+## [1.1.0] - 2026-12-06
+
+- Added the Deej S3 USB controller with five sliders, four assignable buttons and automatic reconnection after Windows sleep, USB changes and controller resets.
+- Added landscape display pages, flip, editable labels, colours, temporary slider detail and an adjustable GIF screensaver timer.
+- Added button actions for mute, launching apps and URLs, media play/pause, changing display pages and switching between two Windows playback devices.
+- Added XMC ESP32-S3 bootloader recovery for the supported flash chip and application-only update instructions.
+- Added V6 enclosure source with editable bold flush labels and a left rear USB opening. Classic COM-port controllers remain supported.
+
 ## [1.0.0] - 2026-11-21
 
 ### Added

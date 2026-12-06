@@ -2,13 +2,16 @@ package deej
 
 import (
 	"fmt"
-	"github.com/omriharel/deej/pkg/deej/util"
-	"go.uber.org/zap"
+	"maps"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/omriharel/deej/pkg/deej/util"
+	"go.uber.org/zap"
 )
 
 const (
@@ -30,6 +33,7 @@ type AudioStatus struct {
 	P95ApplyMS        float64  `json:"p95_apply_ms"`
 	MaxApplyMS        float64  `json:"max_apply_ms"`
 	LastDiscoveryMS   float64  `json:"last_discovery_ms"`
+	ButtonError       string   `json:"button_error,omitempty"`
 }
 type sessionMap struct {
 	foreground        func() ([]string, error)
@@ -50,10 +54,15 @@ type sessionMap struct {
 	status            AudioStatus
 	samples           []float64
 	lastRefresh       time.Time
+	s3Feedback        s3Feedback
+	lastS3Feedback    time.Time
+	s3View            byte
+	s3Focus           byte
+	buttonActions     chan buttonJob
 }
 
 func newSessionMap(d *Deej, logger *zap.SugaredLogger, finder SessionFinder) (*sessionMap, error) {
-	return &sessionMap{foreground: util.GetCurrentWindowProcessNames, foregroundTargets: map[int][]string{}, deej: d, logger: logger.Named("sessions"), sessionFinder: finder, m: map[string][]Session{}, desired: map[int]SliderMoveEvent{}, refresh: make(chan bool, 1), stop: make(chan struct{}), done: make(chan struct{}), reload: d.config.SubscribeToChanges()}, nil
+	return &sessionMap{foreground: util.GetCurrentWindowProcessNames, foregroundTargets: map[int][]string{}, deej: d, logger: logger.Named("sessions"), sessionFinder: finder, m: map[string][]Session{}, desired: map[int]SliderMoveEvent{}, buttonActions: make(chan buttonJob, maxPendingButtons), refresh: make(chan bool, 1), stop: make(chan struct{}), done: make(chan struct{}), reload: d.config.SubscribeToChanges()}, nil
 }
 func (m *sessionMap) Status() AudioStatus {
 	m.statusMu.Lock()
@@ -88,6 +97,7 @@ func (m *sessionMap) run(ready chan<- error) {
 	defer m.clear()
 	m.loadConfig()
 	m.discover()
+	go m.runButtonActions()
 	ready <- nil
 	// Discovery is bounded in frequency and never blocks serial ingestion. Core Audio pointers
 	// remain on this initialized MTA thread throughout discovery, application and release.
@@ -103,8 +113,12 @@ func (m *sessionMap) run(ready chan<- error) {
 		case <-m.stop:
 			return
 		case <-m.reload:
-			m.loadConfig()
-			m.reapply()
+			if m.loadConfig() {
+				m.reapply()
+			}
+			if m.config.Controller == s3Controller {
+				m.updateS3Feedback()
+			}
 		case force := <-m.refresh:
 			if force || time.Since(m.lastRefresh) >= time.Second {
 				m.discover()
@@ -113,9 +127,21 @@ func (m *sessionMap) run(ready chan<- error) {
 		case <-m.deej.serial.pending.notify:
 			for _, event := range m.deej.serial.pending.take() {
 				m.desired[event.SliderID] = event
-				m.apply(event, true)
+				m.apply(event, !event.Snapshot)
 			}
+			m.handleS3Buttons(m.deej.serial.pending.takeButtons())
 		case <-ticker.C:
+			if m.config.Controller == s3Controller {
+				if time.Since(m.lastS3Feedback) >= 250*time.Millisecond {
+					m.updateS3Feedback()
+				} else if m.s3View == displayMicrophone && m.deej.serial.isS3Connected() {
+					peak, muted := m.readS3Mic()
+					m.statusMu.Lock()
+					m.s3Feedback.pages.micPeak = peak
+					m.s3Feedback.pages.micMuted = muted
+					m.statusMu.Unlock()
+				}
+			}
 			changed := false
 			if f, ok := m.sessionFinder.(interface{ DevicesChanged() bool }); ok {
 				changed = f.DevicesChanged()
@@ -127,9 +153,21 @@ func (m *sessionMap) run(ready chan<- error) {
 		}
 	}
 }
-func (m *sessionMap) loadConfig() {
-	m.foregroundTargets = map[int][]string{}
+func (m *sessionMap) loadConfig() bool {
+	previous, first := m.config, m.configRevision == ""
 	m.config, m.configRevision, _ = m.deej.config.SnapshotState()
+	mappingChanged := !maps.EqualFunc(previous.SliderMapping, m.config.SliderMapping, slices.Equal[[]string])
+	if mappingChanged {
+		m.foregroundTargets = map[int][]string{}
+	}
+	if first || previous.Display.View != m.config.Display.View || previous.Controller != m.config.Controller {
+		m.s3View = m.config.Display.initialView()
+		m.noteS3Focus(-1)
+	}
+	if previous.Buttons != m.config.Buttons {
+		m.deej.serial.pending.takeButtons()
+		m.setButtonError(nil)
+	}
 	if m.configRevision == "" {
 		m.config.SliderMapping = map[int][]string{}
 	}
@@ -137,6 +175,8 @@ func (m *sessionMap) loadConfig() {
 	m.status.ConfigRevision = m.configRevision
 	m.status.EffectiveSettings = cloneSettings(m.config)
 	m.statusMu.Unlock()
+	return mappingChanged || previous.Controller != m.config.Controller || previous.InvertSliders != m.config.InvertSliders ||
+		previous.NoiseReductionLevel != m.config.NoiseReductionLevel || previous.COMPort != m.config.COMPort || previous.BaudRate != m.config.BaudRate
 }
 func (m *sessionMap) discover() {
 	start := time.Now()
@@ -178,7 +218,9 @@ func (m *sessionMap) reapply() {
 	// Do not replay an old value ahead of a newer sample received during discovery.
 	for _, event := range m.deej.serial.pending.take() {
 		m.desired[event.SliderID] = event
-		delete(m.foregroundTargets, event.SliderID)
+		if !event.Snapshot {
+			delete(m.foregroundTargets, event.SliderID)
+		}
 	}
 	for id := 0; id < maxSliders; id++ {
 		if event, ok := m.desired[id]; ok {
@@ -187,18 +229,27 @@ func (m *sessionMap) reapply() {
 	}
 }
 func (m *sessionMap) apply(event SliderMoveEvent, measure bool) {
+	if m.config.Controller == s3Controller && !m.deej.serial.isS3Connected() {
+		return
+	}
 	if measure {
 		delete(m.foregroundTargets, event.SliderID)
 	}
 	applied := false
 	for _, target := range m.config.SliderMapping[event.SliderID] {
-		keys := m.resolveTarget(target)
+		var keys []string
 		if strings.EqualFold(target, "deej.current") {
+			if event.Snapshot {
+				continue
+			}
 			if previous, ok := m.foregroundTargets[event.SliderID]; ok {
 				keys = previous
 			} else {
+				keys = m.resolveTarget(target)
 				m.foregroundTargets[event.SliderID] = append([]string(nil), keys...)
 			}
+		} else {
+			keys = m.resolveTarget(target)
 		}
 		for _, key := range keys {
 			for _, session := range m.m[key] {

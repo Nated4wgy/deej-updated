@@ -15,8 +15,9 @@ import (
 // DEVICE_NOTIFY_CALLBACK lets the background mixer receive power events
 // without creating a hidden window or depending on the Settings dashboard.
 const (
-	deviceNotifyCallback       = 2
-	pbtAPMResumeAutomatic      = 0x12
+	deviceNotifyCallback  = 2
+	pbtAPMSuspend         = 0x04
+	pbtAPMResumeAutomatic = 0x12
 )
 
 type deviceNotifySubscribeParameters struct {
@@ -25,18 +26,18 @@ type deviceNotifySubscribeParameters struct {
 }
 
 var (
-	user32Power = windows.NewLazySystemDLL("user32.dll")
-	registerSuspendResume = user32Power.NewProc("RegisterSuspendResumeNotification")
+	user32Power             = windows.NewLazySystemDLL("user32.dll")
+	registerSuspendResume   = user32Power.NewProc("RegisterSuspendResumeNotification")
 	unregisterSuspendResume = user32Power.NewProc("UnregisterSuspendResumeNotification")
 )
 
-// subscribeSystemResume queues a reconnect on every automatic wake-up,
+// subscribeSystemPower queues work on suspend and every automatic wake-up,
 // including unattended wakes. Windows can resume before USB serial hardware
 // has finished re-enumerating, so SerialIO deliberately reconnects later.
 //
 // The notification callback only queues work. It NEVER reads, closes or opens
 // COM ports, and never touches Windows audio COM objects.
-func subscribeSystemResume(notify func()) (func(), error) {
+func subscribeSystemPower(notify func(bool)) (func(), error) {
 	if err := registerSuspendResume.Find(); err != nil {
 		return nil, fmt.Errorf("find Windows resume notification API: %w", err)
 	}
@@ -45,8 +46,11 @@ func subscribeSystemResume(notify func()) (func(), error) {
 	}
 
 	callback := syscall.NewCallback(func(_ uintptr, eventType uintptr, _ uintptr) uintptr {
-		if eventType == pbtAPMResumeAutomatic {
-			notify()
+		switch eventType {
+		case pbtAPMSuspend:
+			notify(true)
+		case pbtAPMResumeAutomatic:
+			notify(false)
 		}
 		return 0 // ERROR_SUCCESS: callback handled the event.
 	})

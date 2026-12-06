@@ -1,0 +1,16 @@
+DEEJ V6 / EDITABLE LID LABELS
+
+Open deej-2-case.scad in OpenSCAD. In the Customizer, use Slider labels
+and Button labels to change the text. An empty entry omits that label.
+
+The five sliders run left to right. Buttons 1 and 2 are on the row
+closest to you. Buttons 3 and 4 are on the row nearest the display.
+Long labels fit inside their own positions. Short names print best.
+
+The default Lid Preview shows the outside face up. To print custom text,
+choose lid in the Output selector, press F6 to render, then export STL.
+The lid export puts the outer face on the print bed.
+
+deej-lid-v6-labelled.stl has the starter labels. The lettering is recessed
+0.6 mm into the face. It bolts onto the same V6 base. Both the labelled lid
+and the matching base are included.

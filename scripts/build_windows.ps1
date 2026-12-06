@@ -16,6 +16,11 @@ try {
   & $resourceTool -arch amd64 -manifest pkg/deej/assets/deej.manifest -ico pkg/deej/assets/logo.ico -o "$package/rsrc_windows.syso"
   if ($LASTEXITCODE -ne 0) { throw 'Resource generation failed' }
  }
+ if (!(Get-Command npm.cmd -ErrorAction SilentlyContinue)) { throw 'Node.js 22 is needed to build the bundled interface' }
+ & npm.cmd ci --prefer-offline
+ if ($LASTEXITCODE -ne 0) { throw 'UI dependencies failed' }
+ & npm.cmd run build:ui
+ if ($LASTEXITCODE -ne 0) { throw 'UI build failed' }
  Invoke-Go mod verify
  Invoke-Go test ./...
  Invoke-Go vet ./...

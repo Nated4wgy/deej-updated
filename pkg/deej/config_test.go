@@ -22,6 +22,48 @@ func TestConfigValidationAndCompatibility(t *testing.T) {
 		}
 	}
 }
+func TestS3DisplayAndActionsRoundTrip(t *testing.T) {
+	s, err := ParseSettings([]byte("controller: esp32s3\n"))
+	if err != nil || s.Display.FocusSeconds != 2 || s.Buttons != defaultButtonActions() {
+		t.Fatalf("legacy defaults: %+v, %v", s, err)
+	}
+	s.Display = DisplaySettings{View: "status", Flip: true, FocusSeconds: 0}
+	s.Display.Labels[4] = "Speakers"
+	s.Display.Theme = DisplayTheme{Accent: "#3344AA", Text: "#FFFFFF"}
+	s.Display.Screensaver = 75
+	s.Buttons = [4]ButtonAction{
+		{Kind: "mute_target", Value: "mic"},
+		{Kind: "open_url", Value: "https://example.com/path"},
+		{Kind: "switch_output", OutputA: "headphones-id", OutputB: "speaker-id"},
+		{Kind: "next_screen"},
+	}
+	file := filepath.Join(t.TempDir(), "config.yaml")
+	if err := SaveSettings(file, s); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := ParseSettings(data)
+	if err != nil || saved.Display != s.Display || saved.Buttons != s.Buttons {
+		t.Fatalf("settings did not round-trip: %+v, %v", saved, err)
+	}
+	for _, action := range []ButtonAction{
+		{Kind: "open_url", Value: "file:///C:/Windows/notepad.exe"},
+		{Kind: "open_url", Value: "https://user@example.com"},
+		{Kind: "open_app", Value: "notepad.exe"},
+		{Kind: "mute_slider", Slider: 5},
+		{Kind: "switch_output", OutputA: "headphones-id"},
+		{Kind: "switch_output", OutputA: "headphones-id", OutputB: " HEADPHONES-ID "},
+		{Kind: "switch_output", OutputA: "headphones-id", OutputB: "speaker\x00-id"},
+	} {
+		if action.validate() == nil {
+			t.Errorf("accepted invalid action %+v", action)
+		}
+	}
+}
+
 func TestAtomicSaveBackupAndLastGoodConfig(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "config.yaml")
 	original := []byte("# keep this\ncustom_key: keep-me\nslider_mapping: {0: master}\n")

@@ -9,6 +9,7 @@ import (
 	"github.com/jchv/go-webview2/pkg/edge"
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+	"github.com/omriharel/deej/pkg/deej"
 	"github.com/omriharel/deej/pkg/deej/util"
 	"go.bug.st/serial"
 	"golang.org/x/sys/windows"
@@ -17,7 +18,7 @@ import (
 	"unsafe"
 )
 
-//go:embed web/*
+//go:embed web/index.html web/styles.css web/dist/app.js
 var assets embed.FS
 
 func ReportError(err error) { walk.MsgBox(nil, "Deej", err.Error(), walk.MsgBoxIconError) }
@@ -55,9 +56,12 @@ func Show(filename, executable, version string) (resultErr error) {
 	mw.SetTitle("Deej")
 	mw.SetSize(walk.Size{Width: 1180, Height: 850})
 	mw.SetMinMaxSize(walk.Size{Width: 880, Height: 650}, walk.Size{})
-	if icon, err := walk.NewIconFromResourceId(1); err == nil {
-		mw.SetIcon(icon)
+	// Use the executable's first icon group. Resource ID 1 is the manifest.
+	if icon, err := walk.NewIconExtractedFromFileWithSize(executable, 0, 16); err == nil {
 		defer icon.Dispose()
+		if err := mw.SetIcon(icon); err != nil {
+			return fmt.Errorf("set Deej window icon: %w", err)
+		}
 	}
 	browser := edge.NewChromium()
 	browser.DataPath = filepath.Join(filepath.Dir(filename), "logs", "interface")
@@ -131,6 +135,18 @@ func Show(filename, executable, version string) (resultErr error) {
 			}
 		case "ports":
 			value, err = serial.GetPortsList()
+		case "audio_outputs":
+			value, err = deej.ListAudioOutputs()
+		case "browse_app":
+			dialog := walk.FileDialog{
+				Title:  "Choose an application",
+				Filter: "Windows applications (*.exe)|*.exe",
+			}
+			var selected bool
+			selected, err = dialog.ShowOpen(mw)
+			if selected {
+				value = dialog.FilePath
+			}
 		case "start":
 			err = s.start()
 		case "config":
@@ -162,7 +178,7 @@ func Show(filename, executable, version string) (resultErr error) {
 	}
 	html, _ := assets.ReadFile("web/index.html")
 	css, _ := assets.ReadFile("web/styles.css")
-	js, _ := assets.ReadFile("web/app.js")
+	js, _ := assets.ReadFile("web/dist/app.js")
 	document := strings.Replace(string(html), "/*STYLE*/", string(css), 1)
 	document = strings.Replace(document, "/*SCRIPT*/", string(js), 1)
 	mw.AsContainerBase().SizeChanged().Attach(func() {

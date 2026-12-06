@@ -1,8 +1,9 @@
-'use strict';
+import {html, render} from 'lit';
 const $=id=>document.getElementById(id);
 let rpcID=0;const pending=new Map();
-function native(method,params=null){return new Promise((resolve,reject)=>{const id=++rpcID;const timeout=setTimeout(()=>{pending.delete(id);reject(new Error('Deej did not respond. Please reopen the window.'));},10000);pending.set(id,{resolve,reject,timeout});window.chrome.webview.postMessage(JSON.stringify({id,method,params}));});}
+function native(method,params=null){return new Promise((resolve,reject)=>{const id=++rpcID;const timeout=setTimeout(()=>{pending.delete(id);reject(new Error('Deej did not respond. Please reopen the window.'));},method==='browse_app'?300000:10000);pending.set(id,{resolve,reject,timeout});window.chrome.webview.postMessage(JSON.stringify({id,method,params}));});}
 window.deejReceive=response=>{const item=pending.get(response.id);if(!item)return;clearTimeout(item.timeout);pending.delete(response.id);if(response.error)item.reject(new Error(response.error));else item.resolve(response.result);};
+let audioOutputs = [];
 let model=null,revision='',dirty=false,count=5,expected='',hasBackup=false,live=false,lastStatus=null,activeSlider=0,available=[],targetFingerprint=null;
 const builtins=[
  {key:'master',label:'Master volume',description:'Default output device',icon:'M'},
@@ -19,24 +20,333 @@ function markDirty(value=true){if(!model)return;const changed=dirty!==value;dirt
 function page(name){document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('[data-page]').forEach(el=>{el.classList.toggle('active',el.dataset.page===name);if(el.dataset.page===name)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});document.querySelector('main').scrollTop=0;}
 document.querySelectorAll('[data-page]').forEach(button=>button.addEventListener('click',()=>page(button.dataset.page)));
 function cardCount(){const ids=Object.keys(model.slider_mapping||{}).map(Number);return Math.max(5,...ids.map(id=>id+1));}
-function renderCards(){
- const cards=$('cards');cards.replaceChildren();
- for(let id=0;id<count;id++){
-  const card=document.createElement('article');card.className='slider-card';card.dataset.slider=String(id);
-  card.innerHTML='<div class="card-heading"><div class="card-name"><span class="channel-number"></span><h3></h3></div><div class="position">—<small>%</small></div></div><div class="meter" role="meter" aria-valuemin="0" aria-valuemax="100"><div class="meter-fill"></div></div><div class="input-state"><span>No live input</span><span>PHYSICAL POSITION</span></div><div class="target-chips"></div><button class="add-target"><svg aria-hidden="true"><use href="#plus"/></svg>Add target</button>';
-  card.querySelector('.channel-number').textContent=String(id+1).padStart(2,'0');card.querySelector('h3').textContent='Slider '+(id+1);card.querySelector('.meter').setAttribute('aria-label','Slider '+(id+1)+' physical position');
-  const chips=card.querySelector('.target-chips');const targets=model.slider_mapping[id]||[];
-  if(!targets.length){const empty=document.createElement('span');empty.className='empty-target';empty.textContent='No targets';chips.append(empty);}
-  targets.forEach((key,index)=>{const chip=document.createElement('span');chip.className='target-chip';const label=document.createElement('span');label.className='chip-label';label.textContent=friendly(key);chip.title=key;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove '+friendly(key)+' from slider '+(id+1));remove.addEventListener('click',()=>{model.slider_mapping[id].splice(index,1);if(!model.slider_mapping[id].length)delete model.slider_mapping[id];markDirty();renderCards();});chip.append(label,remove);chips.append(chip);});
-  card.querySelector('.add-target').setAttribute('aria-label','Add target to slider '+(id+1));card.querySelector('.add-target').addEventListener('click',()=>openPicker(id));cards.append(card);
+function renderCards() {
+ const items = Array.from({length: count}, (_, id) => {
+  const targets = model.slider_mapping[id] || [];
+  return html`<article class="slider-card" data-slider=${id}>
+   <div class="card-heading"><h3>Slider ${id+1}</h3><span class="position">—<small>%</small></span></div>
+   <div class="meter" role="meter" aria-label=${'Slider '+(id+1)+' physical position'} aria-valuemin="0" aria-valuemax="100"><div class="meter-fill"></div></div>
+   <div class="target-chips">${targets.length ? targets.map((key, index) => html`
+    <span class="target-chip" title=${key}><span class="chip-label">${friendly(key)}</span>
+     <button type="button" aria-label=${'Remove '+friendly(key)+' from slider '+(id+1)} @click=${() => {
+      model.slider_mapping[id].splice(index,1);
+      if (!model.slider_mapping[id].length) delete model.slider_mapping[id];
+      markDirty();
+      renderCards();
+     }}>×</button>
+    </span>`) : html`<span class="empty-target">No targets</span>`}</div>
+   <button type="button" class="add-target" aria-label=${'Add target to slider '+(id+1)} @click=${() => openPicker(id)}>
+    <svg aria-hidden="true"><use href="#plus"/></svg>Add target
+   </button>
+  </article>`;
+ });
+ render(items, $('cards'));
+ $('add-slider').disabled = count >= 32;
+ if (lastStatus) updatePositions(lastStatus);
+ if ($('preview-channel').options.length) {
+  renderPreview();
+  renderButtonTargets();
  }
- const mapped=Object.values(model.slider_mapping).filter(targets=>targets.length).length;$('mapping-count').textContent=mapped+' mapped';$('nav-count').textContent=String(count);$('slider-metric').textContent=count+' channels';$('add-slider').disabled=count>=32;if(lastStatus)updatePositions(lastStatus);
 }
-function updatePositions(status){const serial=status.serial||{};const positions=serial.positions||[];const fresh=live&&serial.connected&&Date.now()-Date.parse(serial.last_frame)<3000;document.querySelectorAll('.slider-card').forEach(card=>{const id=Number(card.dataset.slider);const known=fresh&&id<positions.length;const value=known?Math.max(0,Math.min(100,Math.round(positions[id]*100))):null;const position=card.querySelector('.position');position.replaceChildren(document.createTextNode(value===null?'—':String(value)));const unit=document.createElement('small');unit.textContent='%';position.append(unit);card.querySelector('.meter-fill').style.width=(value||0)+'%';const meter=card.querySelector('.meter');if(value===null)meter.removeAttribute('aria-valuenow');else meter.setAttribute('aria-valuenow',String(value));card.querySelector('.input-state span').textContent=known?'Live input':'No live input';});}
+function updatePositions(status){const serial=status.serial||{};const positions=serial.positions||[];const fresh=live&&serial.connected&&Date.now()-Date.parse(serial.last_frame)<3000;document.querySelectorAll('.slider-card').forEach(card=>{const id=Number(card.dataset.slider);const known=fresh&&id<positions.length;const value=known?Math.max(0,Math.min(100,Math.round(positions[id]*100))):null;const position=card.querySelector('.position');position.replaceChildren(document.createTextNode(value===null?'—':String(value)));const unit=document.createElement('small');unit.textContent='%';position.append(unit);card.querySelector('.meter-fill').style.width=(value||0)+'%';const meter=card.querySelector('.meter');if(value===null)meter.removeAttribute('aria-valuenow');else meter.setAttribute('aria-valuenow',String(value));});}
 function setPorts(ports){$('ports').replaceChildren();(ports||[]).forEach(port=>{const option=document.createElement('option');option.value=port;$('ports').append(option);});}
-async function load(){const state=await native('initial');model=state.settings;revision=state.revision;hasBackup=state.has_backup;count=cardCount();$('port').value=model.com_port;$('baud').value=model.baud_rate;$('invert').checked=model.invert_sliders;$('startup').checked=state.startup;$('file-path').textContent=state.filename;$('version').textContent='Deej · '+(state.version.startsWith('dev-')?state.version.slice(0,11):state.version);$('version').title=state.version;$('restore').disabled=!hasBackup;setPorts(state.ports);renderNoise();renderCards();dirty=false;markDirty(false);expected='';clearError();if(state.config_error)showError(new Error('The config could not be loaded: '+state.config_error+'. Use Advanced YAML or restore a backup.'));footer('All changes saved','');if(!revision)markDirty();}
+function showControllerFields(){const s3=model.controller==='esp32s3';$('controller-type').value=s3?'esp32s3':'serial';$('serial-fields').hidden=s3;$('port').disabled=s3;$('baud').disabled=s3;}
+async function load(){const state=await native('initial');model=state.settings;audioOutputs=state.audio_outputs || [];model.display ||= defaultDisplay();model.display.theme=Object.fromEntries(Object.entries(defaultTheme).map(([key,value])=>[key,model.display.theme?.[key]||value]));model.display.screensaver_seconds ||= 0;model.buttons ||= defaultButtons();endPreviewFocus();revision=state.revision;hasBackup=state.has_backup;count=cardCount();showControllerFields();$('port').value=model.com_port;$('baud').value=model.baud_rate;$('invert').checked=model.invert_sliders;$('startup').checked=state.startup;$('file-path').textContent=state.filename;$('version').textContent='Deej · '+(state.version.startsWith('dev-')?state.version.slice(0,11):state.version);$('version').title=state.version;$('restore').disabled=!hasBackup;setPorts(state.ports);renderNoise();renderCards();renderDisplaySettings();dirty=false;markDirty(false);expected='';clearError();if(state.config_error)showError(new Error('The config could not be loaded: '+state.config_error+'. Use Advanced YAML or restore a backup.'));footer('All changes saved','');if(!revision)markDirty();}
+
+const defaultTheme = {accent:'#ffbf00', background:'#101018', text:'#efebef', muted:'#ff5958'};
+function updateThemeInputs() {
+ for (const key of Object.keys(defaultTheme)) {
+  const value = model.display.theme[key];
+  $('display-'+key).value = value;
+  $('hex-'+key).textContent = value.toUpperCase();
+ }
+}
+function updateS3Status(serial = {}) {
+ if (model.controller !== 'esp32s3') {
+  $('s3-inactive').textContent = 'Select Deej S3 (USB) in Device settings to send changes to the panel.';
+ } else if (!live || !serial.connected) {
+  $('s3-inactive').textContent = 'Deej S3 is offline. The preview shows your edits and the panel updates when it reconnects.';
+ } else if (!serial.display_style) {
+  $('s3-inactive').textContent = 'Update the S3 firmware to use panel colours and the GIF screensaver.';
+ } else if (!serial.display_pages) {
+  $('s3-inactive').textContent = 'Update the S3 firmware to use the new pages and live screensaver timer.';
+ } else {
+  $('s3-inactive').textContent = '';
+ }
+ $('s3-inactive').hidden = !$('s3-inactive').textContent;
+ updateScreensaverTimer(serial);
+}
+function updateScreensaverTimer(serial) {
+ const timer = $('display-timer-status');
+ timer.hidden = model.controller !== 'esp32s3' || !live || !serial.connected || !serial.display_pages;
+ if (timer.hidden) return;
+ const seconds = Number(serial.saver_seconds || 0);
+ const clock = Math.floor(seconds / 60)+':'+String(seconds % 60).padStart(2,'0');
+ const text = serial.saver_active ? 'Screensaver active' :
+   serial.saver_enabled ? 'Starts in '+clock : 'Screensaver off on panel';
+ if (timer.textContent !== text) timer.textContent = text;
+}
+for (const key of Object.keys(defaultTheme)) {
+ $('display-'+key).addEventListener('input', event => {
+  model.display.theme[key] = event.target.value;
+  $('hex-'+key).textContent = event.target.value.toUpperCase();
+  renderPreview();
+  markDirty();
+ });
+}
+$('display-reset').addEventListener('click', () => {
+ model.display.theme = {...defaultTheme};
+ updateThemeInputs();
+ renderPreview();
+ markDirty();
+});
+$('display-idle').addEventListener('input', () => {
+ model.display.screensaver_seconds = Number($('display-idle').value);
+ markDirty();
+});
+
+const defaultDisplay = () => ({view:'mixer', flip:false, focus_seconds:2, labels:Array(5).fill('')});
+const defaultButtons = () => Array.from({length:4}, (_, slider) => ({kind:'mute_slider', slider, value:''}));
+const buttonKinds = [
+ ['none','Unassigned'], ['mute_slider','Mute / unmute a slider'],
+ ['mute_target','Mute / unmute an audio target'], ['open_app','Open an application'],
+ ['open_url','Open a website'], ['play_pause','Play / pause'],
+ ['switch_output','Switch audio output'], ['next_screen','Next screen']
+];
+let previewValues = [64, 38, 72, 55, 24];
+let previewFocus = false, previewTimer = 0, pickingApplication = false;
+function screenLabel(id) {
+ const mapping = model.slider_mapping[id] || [];
+ const name = model.display.labels[id].trim() || (mapping.length > 1 ? 'Group' : (mapping[0] || '').replace(/^deej\.|\.exe$/gi, '')) || 'Slider '+(id+1);
+ return Array.from(name, char => /^[ -~]$/.test(char) ? char : '?').slice(0,10).join('');
+}
+function renderPreview() {
+ const panel = $('lcd');
+ const channel = Number($('preview-channel').value);
+ const view = previewFocus ? 'detail' : (model.display.view || 'mixer');
+ const theme = model.display.theme;
+ const title = {detail:'SLIDER', status:'STATUS', mixer:'MIXER', shortcuts:'SHORTCUTS', microphone:'MICROPHONE'}[view];
+ panel.classList.toggle('flipped', model.display.flip);
+ for (const key of Object.keys(defaultTheme)) panel.style.setProperty('--lcd-'+key, theme[key]);
+ const display = view === 'status' ? html`
+  <div class="lcd-status"><strong>Deej S3 USB</strong><span>Windows mixer online</span>
+   <div class="lcd-keys"><b>B1</b><b>B2</b><b>B3</b><b>B4</b></div><small>Held buttons</small>
+  </div>` : view === 'detail' ? html`
+  <div class="lcd-detail"><strong>${screenLabel(channel)}</strong>
+   <div class="lcd-value"><b>${previewValues[channel]}%</b><span>Input</span></div>
+   <div class="lcd-horizontal"><i style=${'width:'+previewValues[channel]+'%'}></i></div>
+   <small>Slider ${channel+1} of 5</small>
+  </div>` : view === 'shortcuts' ? html`
+  <div class="lcd-shortcuts">${model.buttons.map((action,id) => html`<div><span>Button ${id+1}</span><strong>${previewShortcut(action)}</strong></div>`)}</div>
+  ` : view === 'microphone' ? html`
+  <div class="lcd-detail"><strong>Default microphone</strong><div class="lcd-value"><b>42%</b><span>Sample peak</span></div>
+   <div class="lcd-horizontal"><i style="width:42%"></i></div><small>Input peak</small>
+  </div>` : previewValues.map((level, id) => html`
+  <div><span>${screenLabel(id)}</span><strong>${level}%</strong>
+   <div class=${'lcd-vertical'+(id===4?' muted-meter':'')}><i style=${'height:'+level+'%'}></i></div><small>${id===4?'MUTE':'INPUT'}</small>
+  </div>`);
+ render(html`
+  <div class="lcd-header"><span>${title}</span><span>Preview</span></div>
+  <div class=${'lcd-body'+(view==='mixer'?' lcd-columns':'')}>${display}</div>
+ `, panel);
+}
+function previewShortcut(action) {
+ switch (action.kind) {
+  case 'mute_slider': return 'Mute S'+(action.slider+1);
+  case 'mute_target': return 'Mute '+(action.value || 'target').replace(/\.exe$/i,'');
+  case 'open_app': return 'Open '+(action.value.split(/[\\/]/).pop() || 'app').replace(/\.exe$/i,'');
+  case 'open_url': return action.value.replace(/^https?:\/\/(?:www\.)?/i,'').split('/')[0] || 'Open website';
+  case 'play_pause': return 'Play / pause';
+  case 'switch_output': return 'Swap output';
+  case 'next_screen': return 'Next screen';
+  default: return 'Unassigned';
+ }
+}
+function updateShortcutPreview() {
+ if (model.display.view === 'shortcuts') renderPreview();
+}
+function renderDisplaySettings() {
+ updateS3Status(lastStatus?.serial);
+ $('display-idle').value = String(model.display.screensaver_seconds);
+ updateThemeInputs();
+ $('display-view').value = model.display.view || 'mixer';
+ $('display-focus').value = String(model.display.focus_seconds);
+ $('display-flip').checked = model.display.flip;
+ $('display-labels').replaceChildren();
+ $('preview-channel').replaceChildren();
+ model.display.labels.forEach((name, id) => {
+  const label = document.createElement('label');
+  label.textContent = 'Slider '+(id+1);
+  const input = document.createElement('input');
+  input.maxLength = 10;
+  input.value = name;
+  input.placeholder = 'Automatic';
+  input.addEventListener('input', () => {
+   model.display.labels[id] = input.value;
+   renderPreview();
+   markDirty();
+  });
+  label.append(input);
+  $('display-labels').append(label);
+  $('preview-channel').add(new Option('Slider '+(id+1), String(id)));
+ });
+ renderPreview();
+ renderButtons();
+}
+function renderButtonTargets() {
+ const keys = new Set([...builtins.map(target => target.key), ...Object.values(model.slider_mapping).flat(), ...available]);
+ $('button-targets').replaceChildren(...[...keys].map(key => new Option(friendly(key), key)));
+}
+function audioOutputPicker(action, key, caption, buttonID) {
+ const label = document.createElement('label');
+ label.textContent = caption;
+ const choice = document.createElement('select');
+ choice.setAttribute('aria-label', caption+' for button '+(buttonID+1));
+ choice.add(new Option('Choose an output', ''));
+ for (const output of audioOutputs) {
+  choice.add(new Option(output.name+(output.available ? '' : ' (unavailable)'), output.id));
+ }
+ const saved = action[key] || '';
+ const matching = audioOutputs.find(output => output.id.toLowerCase() === saved.toLowerCase());
+ if (saved && !matching) choice.add(new Option('Saved output (unavailable)', saved));
+ choice.value = matching?.id || saved;
+ choice.addEventListener('change', () => {
+  action[key] = choice.value;
+  markDirty();
+ });
+ label.append(choice);
+ return label;
+}
+$('refresh-audio-outputs').addEventListener('click', async event => {
+ const button = event.currentTarget;
+ button.disabled = true;
+ try {
+  audioOutputs = await native('audio_outputs') || [];
+  clearError();
+  renderButtons();
+ } catch (error) { showError(error); }
+ finally { button.disabled = false; }
+});
+function renderButtons() {
+ const list = $('button-assignments');
+ list.replaceChildren();
+ $('refresh-audio-outputs').hidden = !model.buttons.some(action => action.kind === 'switch_output');
+ renderButtonTargets();
+ model.buttons.forEach((action, id) => {
+  const row = document.createElement('div');
+  row.className = 'button-assignment';
+  const label = document.createElement('label');
+  label.textContent = 'Button '+(id+1);
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Button '+(id+1));
+  buttonKinds.forEach(([value, text]) => select.add(new Option(text, value)));
+  select.value = action.kind || 'none';
+  select.addEventListener('change', () => {
+   model.buttons[id] = {kind:select.value, slider:id, value:''};
+   markDirty();
+   renderButtons();
+   updateShortcutPreview();
+   $('button-assignments').children[id].querySelector('select').focus();
+  });
+  label.append(select);
+  row.append(label);
+  const target = document.createElement('label');
+  if (action.kind === 'switch_output') {
+   row.classList.add('output-assignment');
+   row.append(audioOutputPicker(action, 'output_a', 'First output', id),
+              audioOutputPicker(action, 'output_b', 'Second output', id));
+  } else if (action.kind === 'mute_slider') {
+   target.textContent = 'Slider';
+   const choice = document.createElement('select');
+   choice.setAttribute('aria-label', 'Slider for button '+(id+1));
+   for (let slider = 0; slider < 5; slider++) choice.add(new Option('Slider '+(slider+1), String(slider)));
+   choice.value = String(action.slider);
+   choice.addEventListener('change', () => { action.slider = Number(choice.value); markDirty(); updateShortcutPreview(); });
+   target.append(choice);
+   row.append(target);
+  } else if (['mute_target','open_app','open_url'].includes(action.kind)) {
+   target.textContent = {mute_target:'Audio target', open_app:'Executable path', open_url:'URL'}[action.kind];
+   const input = document.createElement('input');
+   input.value = action.value || '';
+   if (action.kind === 'mute_target') {
+    input.setAttribute('list','button-targets');
+    input.placeholder = 'Choose or type a target';
+   } else if (action.kind === 'open_app') {
+    input.placeholder = 'C:\\Program Files\\App\\App.exe';
+   } else {
+    input.placeholder = 'https://';
+   }
+   input.maxLength = {mute_target:260, open_app:1024, open_url:2048}[action.kind];
+   input.addEventListener('input', () => { action.value = input.value; markDirty(); updateShortcutPreview(); });
+   target.append(input);
+   row.append(target);
+   if (action.kind === 'open_app') {
+    const browse = document.createElement('button');
+    browse.type = 'button';
+    browse.className = 'secondary';
+    browse.textContent = 'Browse…';
+    browse.setAttribute('aria-label', 'Browse for button '+(id+1)+' executable');
+    browse.addEventListener('click', async () => {
+     if (pickingApplication) return;
+     pickingApplication = true;
+     try {
+      const path = await native('browse_app');
+      if (path && model.buttons[id] === action) {
+       input.value = path;
+       action.value = path;
+       markDirty();
+       updateShortcutPreview();
+      }
+     } catch (error) { showError(error); }
+     finally { pickingApplication = false; }
+    });
+    row.append(browse);
+   }
+  }
+  list.append(row);
+ });
+}
+function endPreviewFocus() {
+ clearTimeout(previewTimer);
+ previewFocus = false;
+}
+$('display-view').addEventListener('change', () => {
+ model.display.view = $('display-view').value;
+ endPreviewFocus();
+ renderPreview();
+ markDirty();
+});
+$('display-focus').addEventListener('change', () => {
+ model.display.focus_seconds = Number($('display-focus').value);
+ endPreviewFocus();
+ renderPreview();
+ markDirty();
+});
+$('display-flip').addEventListener('change', () => {
+ model.display.flip = $('display-flip').checked;
+ renderPreview();
+ markDirty();
+});
+$('preview-channel').addEventListener('change', () => {
+ $('preview-slider').value = previewValues[Number($('preview-channel').value)];
+ renderPreview();
+});
+$('preview-slider').addEventListener('input', () => {
+ previewValues[Number($('preview-channel').value)] = Number($('preview-slider').value);
+ endPreviewFocus();
+ if (model.display.focus_seconds) {
+  previewFocus = true;
+  previewTimer = setTimeout(() => {
+   previewFocus = false;
+   renderPreview();
+  }, model.display.focus_seconds * 1000);
+ }
+ renderPreview();
+});
+
 function renderNoise(){document.querySelectorAll('[data-noise]').forEach(button=>{const selected=button.dataset.noise===model.noise_reduction;button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));});}
 document.querySelectorAll('[data-noise]').forEach(button=>button.addEventListener('click',()=>{model.noise_reduction=button.dataset.noise;renderNoise();markDirty();}));
+$('controller-type').addEventListener('change',()=>{model.controller=$('controller-type').value;showControllerFields();updateS3Status(lastStatus?.serial);markDirty();});
 $('port').addEventListener('input',()=>{model.com_port=$('port').value.trim();markDirty();});$('baud').addEventListener('input',()=>{model.baud_rate=Number($('baud').value);markDirty();});$('invert').addEventListener('change',()=>{model.invert_sliders=$('invert').checked;markDirty();});$('startup').addEventListener('change',()=>markDirty());
 $('refresh-ports').addEventListener('click',async()=>{try{setPorts(await native('ports'));}catch(error){showError(error);}});
 $('add-slider').addEventListener('click',()=>{if(count>=32)return;count++;renderCards();document.querySelector('.slider-card:last-child').scrollIntoView({block:'nearest',behavior:'smooth'});openPicker(count-1);});
@@ -49,20 +359,22 @@ function renderOptions(){const query=$('target-search').value.trim().toLowerCase
 $('target-search').addEventListener('input',renderOptions);$('add-manual').addEventListener('click',()=>addTarget($('target-search').value));$('picker-close').addEventListener('click',()=>$('picker').close());
 function ask(title,message,action){$('confirm-title').textContent=title;$('confirm-message').textContent=message;$('confirm-yes').textContent=action;return new Promise(resolve=>{const finish=value=>{$('confirm').close();$('confirm-yes').onclick=null;$('confirm-cancel').onclick=null;resolve(value);};$('confirm-yes').onclick=()=>finish(true);$('confirm-cancel').onclick=()=>finish(false);$('confirm').oncancel=()=>finish(false);$('confirm').showModal();});}
 $('revert').addEventListener('click',async()=>{if(await ask('Discard changes?','Reload the saved settings and discard edits in this window.','Discard changes')){try{await native('dirty',false);await load();}catch(error){showError(error);}}});
-async function save(){if(!dirty)return;if(!$('port').checkValidity()||!$('baud').checkValidity()){page('device');$('port').reportValidity();$('baud').reportValidity();return;}clearError();const hadConfig=!!revision;$('save').disabled=true;try{expected=await native('save',{settings:model,expected_revision:revision,startup:$('startup').checked});revision=expected;markDirty(false);hasBackup=hadConfig||hasBackup;$('restore').disabled=!hasBackup;footer(live?'Applying settings…':'Saved locally',live?'Waiting for the mixer.':'Start the mixer to use these settings.');}catch(error){showError(error);$('save').disabled=false;}}
+async function save(){if(!dirty)return;if(!$('display-idle').checkValidity()){page('s3');$('display-idle').reportValidity();return;}if(!$('port').checkValidity()||!$('baud').checkValidity()){page('device');$('port').reportValidity();$('baud').reportValidity();return;}clearError();const hadConfig=!!revision;$('save').disabled=true;try{expected=await native('save',{settings:model,expected_revision:revision,startup:$('startup').checked});revision=expected;markDirty(false);hasBackup=hadConfig||hasBackup;$('restore').disabled=!hasBackup;footer(live?'Applying settings…':'Saved locally',live?'Waiting for the mixer.':'Start the mixer to use these settings.');}catch(error){showError(error);$('save').disabled=false;}}
 $('save').addEventListener('click',save);document.addEventListener('keydown',event=>{if(event.ctrlKey&&event.key.toLowerCase()==='s'){event.preventDefault();save();}});
 $('restore').addEventListener('click',async()=>{if(await ask('Restore previous settings?','Your current file will be kept as config.yaml.before-restore. Unsaved edits in this window will be discarded.','Restore backup')){try{await native('restore',revision);await load();footer('Backup restored','The mixer will reload the restored settings.');}catch(error){showError(error);}}});
 $('open-config').addEventListener('click',async()=>{try{await native('config');footer('Configuration opened','After editing YAML, use Reload configuration to refresh this window.');}catch(error){showError(error);}});$('reload').addEventListener('click',async()=>{if(dirty&&!await ask('Discard changes?','Reload the file and discard unsaved edits.','Reload'))return;try{await native('dirty',false);await load();}catch(error){showError(error);}});$('open-folder').addEventListener('click',()=>native('folder').catch(showError));
 $('start-mixer').addEventListener('click',async()=>{try{await native('start');$('start-mixer').disabled=true;setTimeout(()=>$('start-mixer').disabled=false,2000);}catch(error){showError(error);}});
 function updateLive(state){live=state.live;const status=state.status||{},serial=status.serial||{},audio=status.audio||{};lastStatus=status;const connected=live&&serial.connected;const fresh=connected&&Date.now()-Date.parse(serial.last_frame)<3000;
- $('engine-dot').className='dot '+(live?'online':'');$('engine-state').textContent=live?'Mixer running':'Mixer offline';$('offline-note').hidden=live;$('connection').className='connection-pill '+(fresh?'online':'');$('connection').querySelector('.dot').className='dot '+(fresh?'online':'');$('connection-label').textContent=!live?'Mixer offline':fresh?'Connected · '+serial.port:connected?'Waiting for sliders':'Device disconnected';$('controller').textContent=live?(serial.port||model.com_port):'Waiting for device';
- const response=live&&audio.p95_apply_ms>0?audio.p95_apply_ms.toFixed(1)+' ms':'Not measured yet';$('response').textContent=response;$('diagnostic-p95').textContent=audio.p95_apply_ms>0?response:'—';$('diagnostic-engine').textContent=live?'Running in tray':'Offline';$('diagnostic-serial').textContent=serial.error||(fresh?'Receiving slider positions':connected?'Connected, waiting for controller data':'No active controller connection');
- const targets=audio.targets||[];const fingerprint=targets.join('|');available=Array.from(new Set(targets));if(fingerprint!==targetFingerprint){targetFingerprint=fingerprint;$('diagnostic-targets').replaceChildren();if(!targets.length){const empty=document.createElement('p');empty.className='caption';empty.textContent=live?'No audio targets found.':'Start the mixer to discover audio targets.';$('diagnostic-targets').append(empty);}else targets.forEach(target=>{const chip=document.createElement('span');chip.textContent=target;$('diagnostic-targets').append(chip);});}
+ $('engine-dot').className='dot '+(live?'online':'');$('engine-state').textContent=live?'Mixer running':'Mixer offline';$('offline-note').hidden=live;$('connection').className='connection-pill '+(fresh?'online':'');$('connection').querySelector('.dot').className='dot '+(fresh?'online':'');$('connection-label').textContent=!live?'Mixer offline':fresh?'Connected · '+serial.port:connected?'Waiting for sliders':'Device disconnected';
+ const response=live&&audio.p95_apply_ms>0?audio.p95_apply_ms.toFixed(1)+' ms':'Not measured yet';$('diagnostic-p95').textContent=audio.p95_apply_ms>0?response:'—';$('diagnostic-engine').textContent=live?'Running in tray':'Offline';$('diagnostic-serial').textContent=serial.error||(fresh&&serial.device_id?'Deej S3 · '+serial.device_id+' · Buttons '+Array.from({length:4},(_,i)=>serial.buttons&(1<<i)?i+1:'–').join(' '):fresh?'Receiving slider positions':connected?'Connected, waiting for controller data':'No active controller connection');
+ const targets=audio.targets||[];const fingerprint=targets.join('|');available=Array.from(new Set(targets));if(fingerprint!==targetFingerprint){targetFingerprint=fingerprint;renderButtonTargets();$('diagnostic-targets').replaceChildren();if(!targets.length){const empty=document.createElement('p');empty.className='caption';empty.textContent=live?'No audio targets found.':'Start the mixer to discover audio targets.';$('diagnostic-targets').append(empty);}else targets.forEach(target=>{const chip=document.createElement('span');chip.textContent=target;$('diagnostic-targets').append(chip);});}
+ updateS3Status(serial);
+ $('button-error').hidden=!audio.button_error;$('button-error').textContent=audio.button_error||'';
  $('audio-error').hidden=!audio.error;$('audio-error').textContent=audio.error||'';
  const positions=serial.positions||[];if(positions.length>count&&positions.length<=32){count=positions.length;renderCards();}else updatePositions(status);
  if(expected&&!dirty){if(live&&audio.config_error){showError(new Error('Settings were saved, but the mixer rejected them: '+audio.config_error));}else if(live&&audio.config_revision===expected){footer('Settings applied','');expected='';}else if(!live){footer('Saved locally','Start the mixer to use these settings.');}}
 }
-async function poll(){try{updateLive(await native('status'));}catch(error){showError(error);}setTimeout(poll,500);}
+async function poll(){if(pickingApplication){setTimeout(poll,500);return;}try{updateLive(await native('status'));}catch(error){showError(error);}setTimeout(poll,500);}
 let theme='light';try{theme=localStorage.getItem('deej-theme')||'light';}catch(_){}function renderTheme(){document.documentElement.dataset.theme=theme;native('theme',theme).catch(()=>{});$('theme').querySelector('span').textContent=theme==='light'?'Dark mode':'Light mode';}renderTheme();$('theme').addEventListener('click',()=>{theme=theme==='light'?'dark':'light';renderTheme();try{localStorage.setItem('deej-theme',theme);}catch(_){}});
 // Files and links are never navigation targets for this local privileged interface.
 for(const type of ['dragover','drop'])document.addEventListener(type,event=>event.preventDefault());

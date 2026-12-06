@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"syscall"
+	"unsafe"
 
 	ole "github.com/go-ole/go-ole"
 
@@ -30,8 +32,17 @@ type masterSession struct {
 	baseSession
 
 	volume *wca.IAudioEndpointVolume
+	peak   *endpointPeakMeter
 
 	eventCtx *ole.GUID
+}
+
+// The pinned go-wca version exposes the meter IID but omits its interface.
+type endpointPeakMeter struct {
+	vtable *struct {
+		ole.IUnknownVtbl
+		getPeakValue uintptr
+	}
 }
 
 func newWCASession(
@@ -113,6 +124,26 @@ func (s *wcaSession) SetVolume(v float32) error {
 	return nil
 }
 
+func (s *wcaSession) ReadVolume() (float32, error) {
+	var level float32
+	err := s.volume.GetMasterVolume(&level)
+	return level, err
+}
+
+func (s *wcaSession) ReadMute() (bool, error) {
+	// Windows writes a four-byte BOOL through the binding's *bool argument.
+	var mute struct {
+		value   bool
+		padding [3]byte
+	}
+	err := s.volume.GetMute(&mute.value)
+	return mute.value, err
+}
+
+func (s *wcaSession) SetMute(mute bool) error {
+	return s.volume.SetMute(mute, s.eventCtx)
+}
+
 func (s *wcaSession) Release() {
 	s.logger.Debug("Releasing audio session")
 
@@ -149,9 +180,42 @@ func (s *masterSession) SetVolume(v float32) error {
 	return nil
 }
 
+func (s *masterSession) ReadVolume() (float32, error) {
+	var level float32
+	err := s.volume.GetMasterVolumeLevelScalar(&level)
+	return level, err
+}
+
+func (s *masterSession) ReadPeak() (float32, error) {
+	if s.peak == nil {
+		return 0, errors.New("microphone peak meter unavailable")
+	}
+	var peak float32
+	hr, _, _ := syscall.SyscallN(s.peak.vtable.getPeakValue, uintptr(unsafe.Pointer(s.peak)), uintptr(unsafe.Pointer(&peak)))
+	if int32(hr) < 0 {
+		return 0, ole.NewError(hr)
+	}
+	return peak, nil
+}
+
+func (s *masterSession) ReadMute() (bool, error) {
+	var mute struct {
+		value   bool
+		padding [3]byte
+	}
+	err := s.volume.GetMute(&mute.value)
+	return mute.value, err
+}
+
+func (s *masterSession) SetMute(mute bool) error {
+	return s.volume.SetMute(mute, s.eventCtx)
+}
+
 func (s *masterSession) Release() {
 	s.logger.Debug("Releasing audio session")
-
+	if s.peak != nil {
+		(*ole.IUnknown)(unsafe.Pointer(s.peak)).Release()
+	}
 	s.volume.Release()
 }
 
