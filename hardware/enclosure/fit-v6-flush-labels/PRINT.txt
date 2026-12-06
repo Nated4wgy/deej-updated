@@ -1,0 +1,16 @@
+DEEJ V6 / FLUSH LID LABELS
+
+Open deej-lid-v6-flush-labels.3mf in Bambu Studio and use your usual
+printer preset. Expand the lid in Objects and give the first part (lid body)
+and the second part (lettering) contrasting filament colours. Slice as one
+object. Both parts are already
+aligned face-down on the plate, with their visible surfaces flush.
+
+The lettering uses the first 0.6 mm of the lid. Use two contrasting
+filaments of the same material. The lid fits the included V6 base.
+
+To customise the text, open deej-2-case.scad in OpenSCAD. Edit Slider labels
+and Button labels in the Customizer. A blank field omits that label.
+Use Lid Preview to check it. Render and export lid_body and lid_text as
+separate STLs. Select both files at once in the slicer and load them as
+one object with multiple parts to preserve their alignment.
