@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
+#include <AnimatedGIF.h>
+#include "saver_gif.h"
 #include <SPI.h>
 #include <USB.h>
 #include <USBHID.h>
@@ -40,7 +42,18 @@ struct Feedback {
   char label[sliders][11] = {};
 };
 
+struct DisplayStyle {
+  uint16_t accent = 0xfde0, background = 0x1083, text = 0xef5d, muted = 0xfacb;
+  uint16_t idleSeconds = 0;
+};
+
+struct StyleReport {
+  uint32_t token;
+  DisplayStyle style;
+};
+
 struct DisplayState {
+  DisplayStyle style;
   Feedback feedback;
   uint8_t position[sliders] = {};
   uint8_t held = 0;
@@ -52,6 +65,10 @@ uint32_t get32(const uint8_t *data) {
          (uint32_t(data[2]) << 16) | (uint32_t(data[3]) << 24);
 }
 
+uint16_t get16(const uint8_t *data) {
+  return uint16_t(data[0]) | (uint16_t(data[1]) << 8);
+}
+
 void put32(uint8_t *data, uint32_t value) {
   for (int i = 0; i < 4; ++i) data[i] = value >> (8 * i);
 }
@@ -59,6 +76,7 @@ void put32(uint8_t *data, uint32_t value) {
 USBHID hid;
 QueueHandle_t feedbackQueue;
 QueueHandle_t displayQueue;
+QueueHandle_t styleQueue;
 
 class ControllerHID : public USBHIDDevice {
  public:
@@ -68,7 +86,16 @@ class ControllerHID : public USBHIDDevice {
   }
 
   void _onOutput(uint8_t id, const uint8_t *data, uint16_t len) override {
-    if (id != outputId || len != payloadSize || data[0] != protocolVersion) return;
+    if (id != outputId || len != payloadSize) return;
+    if (data[0] == 2 && styleQueue) {
+      StyleReport next;
+      next.token = get32(data + 1);
+      next.style = {get16(data + 5), get16(data + 7), get16(data + 9), get16(data + 11),
+                    get16(data + 13)};
+      if (next.token && next.style.idleSeconds <= 600) xQueueOverwrite(styleQueue, &next);
+      return;
+    }
+    if (data[0] != protocolVersion) return;
     Feedback next;
     next.token = get32(data + 1);
     if (!next.token) return;
@@ -109,6 +136,7 @@ struct Button {
 Button button[buttons];
 uint16_t position[sliders] = {};
 Feedback feedback;
+DisplayStyle displayStyle;
 uint32_t sequence = 0, lastSent = 0;
 uint8_t sent[payloadSize] = {};
 
@@ -130,6 +158,7 @@ void sendInput(uint32_t now, uint8_t held) {
   }
   for (int i = 0; i < buttons; ++i) packet[19 + i] = button[i].count;
   packet[23] = held;
+  packet[24] = 1;  // Supports the display settings output report.
   bool changed = memcmp(packet + 19, sent + 19, 5) != 0 || get32(sent + 1) != feedback.token;
   for (int i = 0; i < sliders; ++i) {
     int previous = sent[9 + i * 2] | (sent[10 + i * 2] << 8);
@@ -156,6 +185,7 @@ void setup() {
   }
   feedbackQueue = xQueueCreate(1, sizeof(Feedback));
   displayQueue = xQueueCreate(1, sizeof(DisplayState));
+  styleQueue = xQueueCreate(1, sizeof(StyleReport));
   if (displayQueue) xTaskCreate(runDisplay, "display", 4096, nullptr, 1, nullptr);
   if (!feedbackQueue) return;
 
@@ -182,9 +212,14 @@ void loop() {
     if (button[i].pressed) held |= 1 << i;
   }
   if (online) sendInput(now, held);
+  StyleReport nextStyle;
+  if (styleQueue && xQueueReceive(styleQueue, &nextStyle, 0) && online && nextStyle.token == feedback.token) {
+    displayStyle = nextStyle.style;
+  }
 
   DisplayState state;
   state.feedback = feedback;
+  state.style = displayStyle;
   state.connected = online;
   state.held = held;
   for (int i = 0; i < sliders; ++i) state.position[i] = (position[i] + 5) / 10;

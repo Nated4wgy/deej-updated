@@ -1,4 +1,4 @@
-'use strict';
+import {html, render} from 'lit';
 const $=id=>document.getElementById(id);
 let rpcID=0;const pending=new Map();
 function native(method,params=null){return new Promise((resolve,reject)=>{const id=++rpcID;const timeout=setTimeout(()=>{pending.delete(id);reject(new Error('Deej did not respond. Please reopen the window.'));},method==='browse_app'?300000:10000);pending.set(id,{resolve,reject,timeout});window.chrome.webview.postMessage(JSON.stringify({id,method,params}));});}
@@ -19,23 +19,72 @@ function markDirty(value=true){if(!model)return;const changed=dirty!==value;dirt
 function page(name){document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('[data-page]').forEach(el=>{el.classList.toggle('active',el.dataset.page===name);if(el.dataset.page===name)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});document.querySelector('main').scrollTop=0;}
 document.querySelectorAll('[data-page]').forEach(button=>button.addEventListener('click',()=>page(button.dataset.page)));
 function cardCount(){const ids=Object.keys(model.slider_mapping||{}).map(Number);return Math.max(5,...ids.map(id=>id+1));}
-function renderCards(){
- const cards=$('cards');cards.replaceChildren();
- for(let id=0;id<count;id++){
-  const card=document.createElement('article');card.className='slider-card';card.dataset.slider=String(id);
-  card.innerHTML='<div class="card-heading"><div class="card-name"><h3></h3></div><div class="position">—<small>%</small></div></div><div class="meter" role="meter" aria-valuemin="0" aria-valuemax="100"><div class="meter-fill"></div></div><div class="target-chips"></div><button class="add-target"><svg aria-hidden="true"><use href="#plus"/></svg>Add target</button>';
-  card.querySelector('h3').textContent='Slider '+(id+1);card.querySelector('.meter').setAttribute('aria-label','Slider '+(id+1)+' physical position');
-  const chips=card.querySelector('.target-chips');const targets=model.slider_mapping[id]||[];
-  if(!targets.length){const empty=document.createElement('span');empty.className='empty-target';empty.textContent='No targets';chips.append(empty);}
-  targets.forEach((key,index)=>{const chip=document.createElement('span');chip.className='target-chip';const label=document.createElement('span');label.className='chip-label';label.textContent=friendly(key);chip.title=key;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove '+friendly(key)+' from slider '+(id+1));remove.addEventListener('click',()=>{model.slider_mapping[id].splice(index,1);if(!model.slider_mapping[id].length)delete model.slider_mapping[id];markDirty();renderCards();});chip.append(label,remove);chips.append(chip);});
-  card.querySelector('.add-target').setAttribute('aria-label','Add target to slider '+(id+1));card.querySelector('.add-target').addEventListener('click',()=>openPicker(id));cards.append(card);
+function renderCards() {
+ const items = Array.from({length: count}, (_, id) => {
+  const targets = model.slider_mapping[id] || [];
+  return html`<article class="slider-card" data-slider=${id}>
+   <div class="card-heading"><h3>Slider ${id+1}</h3><span class="position">—<small>%</small></span></div>
+   <div class="meter" role="meter" aria-label=${'Slider '+(id+1)+' physical position'} aria-valuemin="0" aria-valuemax="100"><div class="meter-fill"></div></div>
+   <div class="target-chips">${targets.length ? targets.map((key, index) => html`
+    <span class="target-chip" title=${key}><span class="chip-label">${friendly(key)}</span>
+     <button type="button" aria-label=${'Remove '+friendly(key)+' from slider '+(id+1)} @click=${() => {
+      model.slider_mapping[id].splice(index,1);
+      if (!model.slider_mapping[id].length) delete model.slider_mapping[id];
+      markDirty();
+      renderCards();
+     }}>×</button>
+    </span>`) : html`<span class="empty-target">No targets</span>`}</div>
+   <button type="button" class="add-target" aria-label=${'Add target to slider '+(id+1)} @click=${() => openPicker(id)}>
+    <svg aria-hidden="true"><use href="#plus"/></svg>Add target
+   </button>
+  </article>`;
+ });
+ render(items, $('cards'));
+ $('add-slider').disabled = count >= 32;
+ if (lastStatus) updatePositions(lastStatus);
+ if ($('preview-channel').options.length) {
+  renderPreview();
+  renderButtonTargets();
  }
- $('add-slider').disabled=count>=32;if(lastStatus)updatePositions(lastStatus);if($('preview-channel').options.length){renderPreview();renderButtonTargets();}
 }
 function updatePositions(status){const serial=status.serial||{};const positions=serial.positions||[];const fresh=live&&serial.connected&&Date.now()-Date.parse(serial.last_frame)<3000;document.querySelectorAll('.slider-card').forEach(card=>{const id=Number(card.dataset.slider);const known=fresh&&id<positions.length;const value=known?Math.max(0,Math.min(100,Math.round(positions[id]*100))):null;const position=card.querySelector('.position');position.replaceChildren(document.createTextNode(value===null?'—':String(value)));const unit=document.createElement('small');unit.textContent='%';position.append(unit);card.querySelector('.meter-fill').style.width=(value||0)+'%';const meter=card.querySelector('.meter');if(value===null)meter.removeAttribute('aria-valuenow');else meter.setAttribute('aria-valuenow',String(value));});}
 function setPorts(ports){$('ports').replaceChildren();(ports||[]).forEach(port=>{const option=document.createElement('option');option.value=port;$('ports').append(option);});}
 function showControllerFields(){const s3=model.controller==='esp32s3';$('controller-type').value=s3?'esp32s3':'serial';$('serial-fields').hidden=s3;$('port').disabled=s3;$('baud').disabled=s3;}
-async function load(){const state=await native('initial');model=state.settings;model.display ||= defaultDisplay();model.buttons ||= defaultButtons();endPreviewFocus();revision=state.revision;hasBackup=state.has_backup;count=cardCount();showControllerFields();$('port').value=model.com_port;$('baud').value=model.baud_rate;$('invert').checked=model.invert_sliders;$('startup').checked=state.startup;$('file-path').textContent=state.filename;$('version').textContent='Deej · '+(state.version.startsWith('dev-')?state.version.slice(0,11):state.version);$('version').title=state.version;$('restore').disabled=!hasBackup;setPorts(state.ports);renderNoise();renderCards();renderDisplaySettings();dirty=false;markDirty(false);expected='';clearError();if(state.config_error)showError(new Error('The config could not be loaded: '+state.config_error+'. Use Advanced YAML or restore a backup.'));footer('All changes saved','');if(!revision)markDirty();}
+async function load(){const state=await native('initial');model=state.settings;model.display ||= defaultDisplay();model.display.theme=Object.fromEntries(Object.entries(defaultTheme).map(([key,value])=>[key,model.display.theme?.[key]||value]));model.display.screensaver_seconds ||= 0;model.buttons ||= defaultButtons();endPreviewFocus();revision=state.revision;hasBackup=state.has_backup;count=cardCount();showControllerFields();$('port').value=model.com_port;$('baud').value=model.baud_rate;$('invert').checked=model.invert_sliders;$('startup').checked=state.startup;$('file-path').textContent=state.filename;$('version').textContent='Deej · '+(state.version.startsWith('dev-')?state.version.slice(0,11):state.version);$('version').title=state.version;$('restore').disabled=!hasBackup;setPorts(state.ports);renderNoise();renderCards();renderDisplaySettings();dirty=false;markDirty(false);expected='';clearError();if(state.config_error)showError(new Error('The config could not be loaded: '+state.config_error+'. Use Advanced YAML or restore a backup.'));footer('All changes saved','');if(!revision)markDirty();}
+
+const defaultTheme = {accent:'#ffbf00', background:'#101018', text:'#efebef', muted:'#ff5958'};
+function updateThemeInputs() {
+ for (const key of Object.keys(defaultTheme)) $('display-'+key).value = model.display.theme[key];
+}
+function updateS3Status(serial = {}) {
+ if (model.controller !== 'esp32s3') {
+  $('s3-inactive').textContent = 'Select Deej S3 (USB) in Device settings to send changes to the panel.';
+ } else if (!live || !serial.connected) {
+  $('s3-inactive').textContent = 'Deej S3 is offline. The preview shows your edits and the panel updates when it reconnects.';
+ } else if (!serial.display_style) {
+  $('s3-inactive').textContent = 'Update the S3 firmware to use panel colours and the GIF screensaver.';
+ } else {
+  $('s3-inactive').textContent = '';
+ }
+ $('s3-inactive').hidden = !$('s3-inactive').textContent;
+}
+for (const key of Object.keys(defaultTheme)) {
+ $('display-'+key).addEventListener('input', event => {
+  model.display.theme[key] = event.target.value;
+  renderPreview();
+  markDirty();
+ });
+}
+$('display-reset').addEventListener('click', () => {
+ model.display.theme = {...defaultTheme};
+ updateThemeInputs();
+ renderPreview();
+ markDirty();
+});
+$('display-idle').addEventListener('change', () => {
+ model.display.screensaver_seconds = Number($('display-idle').value);
+ markDirty();
+});
 
 const defaultDisplay = () => ({view:'mixer', flip:false, focus_seconds:2, labels:Array(5).fill('')});
 const defaultButtons = () => Array.from({length:4}, (_, slider) => ({kind:'mute_slider', slider, value:''}));
@@ -55,32 +104,31 @@ function renderPreview() {
  const panel = $('lcd');
  const channel = Number($('preview-channel').value);
  const view = previewFocus ? 'detail' : (model.display.view || 'mixer');
+ const theme = model.display.theme;
+ const title = {detail:'SLIDER', status:'STATUS', mixer:'MIXER'}[view];
  panel.classList.toggle('flipped', model.display.flip);
- panel.innerHTML = '<div class="lcd-header"><span></span><span>● Preview</span></div><div class="lcd-body"></div>';
- panel.querySelector('.lcd-header span').textContent = {detail:'SLIDER', status:'STATUS', mixer:'MIXER'}[view] || 'MIXER';
- const body = panel.querySelector('.lcd-body');
- if (view === 'status') {
-  body.innerHTML = '<div class="lcd-status"><strong>Deej S3 USB</strong><span>Windows mixer online</span><div class="lcd-keys"><b>B1</b><b>B2</b><b>B3</b><b>B4</b></div><small>Held buttons</small></div>';
- } else if (view === 'detail') {
-  body.innerHTML = '<div class="lcd-detail"><strong></strong><div class="lcd-value"><b></b><span>Input</span></div><div class="lcd-horizontal"><i></i></div><small></small></div>';
-  body.querySelector('strong').textContent = screenLabel(channel);
-  body.querySelector('b').textContent = previewValues[channel]+'%';
-  body.querySelector('i').style.width = previewValues[channel]+'%';
-  body.querySelector('small').textContent = 'Slider '+(channel+1)+' of 5';
- } else {
-  body.classList.add('lcd-columns');
-  previewValues.forEach((level, id) => {
-   const column = document.createElement('div');
-   column.innerHTML = '<span></span><strong></strong><div class="lcd-vertical"><i></i></div><small>INPUT</small>';
-   column.querySelector('span').textContent = screenLabel(id);
-   column.querySelector('strong').textContent = level+'%';
-   column.querySelector('i').style.height = level+'%';
-   body.append(column);
-  });
- }
+ for (const key of Object.keys(defaultTheme)) panel.style.setProperty('--lcd-'+key, theme[key]);
+ const display = view === 'status' ? html`
+  <div class="lcd-status"><strong>Deej S3 USB</strong><span>Windows mixer online</span>
+   <div class="lcd-keys"><b>B1</b><b>B2</b><b>B3</b><b>B4</b></div><small>Held buttons</small>
+  </div>` : view === 'detail' ? html`
+  <div class="lcd-detail"><strong>${screenLabel(channel)}</strong>
+   <div class="lcd-value"><b>${previewValues[channel]}%</b><span>Input</span></div>
+   <div class="lcd-horizontal"><i style=${'width:'+previewValues[channel]+'%'}></i></div>
+   <small>Slider ${channel+1} of 5</small>
+  </div>` : previewValues.map((level, id) => html`
+  <div><span>${screenLabel(id)}</span><strong>${level}%</strong>
+   <div class=${'lcd-vertical'+(id===4?' muted-meter':'')}><i style=${'height:'+level+'%'}></i></div><small>${id===4?'MUTE':'INPUT'}</small>
+  </div>`);
+ render(html`
+  <div class="lcd-header"><span>${title}</span><span>Preview</span></div>
+  <div class=${'lcd-body'+(view==='mixer'?' lcd-columns':'')}>${display}</div>
+ `, panel);
 }
 function renderDisplaySettings() {
- $('s3-inactive').hidden = model.controller === 'esp32s3';
+ updateS3Status(lastStatus?.serial);
+ $('display-idle').value = String(model.display.screensaver_seconds);
+ updateThemeInputs();
  $('display-view').value = model.display.view || 'mixer';
  $('display-focus').value = String(model.display.focus_seconds);
  $('display-flip').checked = model.display.flip;
@@ -221,7 +269,7 @@ $('preview-slider').addEventListener('input', () => {
 
 function renderNoise(){document.querySelectorAll('[data-noise]').forEach(button=>{const selected=button.dataset.noise===model.noise_reduction;button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));});}
 document.querySelectorAll('[data-noise]').forEach(button=>button.addEventListener('click',()=>{model.noise_reduction=button.dataset.noise;renderNoise();markDirty();}));
-$('controller-type').addEventListener('change',()=>{model.controller=$('controller-type').value;showControllerFields();$('s3-inactive').hidden=model.controller==='esp32s3';markDirty();});
+$('controller-type').addEventListener('change',()=>{model.controller=$('controller-type').value;showControllerFields();updateS3Status(lastStatus?.serial);markDirty();});
 $('port').addEventListener('input',()=>{model.com_port=$('port').value.trim();markDirty();});$('baud').addEventListener('input',()=>{model.baud_rate=Number($('baud').value);markDirty();});$('invert').addEventListener('change',()=>{model.invert_sliders=$('invert').checked;markDirty();});$('startup').addEventListener('change',()=>markDirty());
 $('refresh-ports').addEventListener('click',async()=>{try{setPorts(await native('ports'));}catch(error){showError(error);}});
 $('add-slider').addEventListener('click',()=>{if(count>=32)return;count++;renderCards();document.querySelector('.slider-card:last-child').scrollIntoView({block:'nearest',behavior:'smooth'});openPicker(count-1);});
@@ -243,6 +291,7 @@ function updateLive(state){live=state.live;const status=state.status||{},serial=
  $('engine-dot').className='dot '+(live?'online':'');$('engine-state').textContent=live?'Mixer running':'Mixer offline';$('offline-note').hidden=live;$('connection').className='connection-pill '+(fresh?'online':'');$('connection').querySelector('.dot').className='dot '+(fresh?'online':'');$('connection-label').textContent=!live?'Mixer offline':fresh?'Connected · '+serial.port:connected?'Waiting for sliders':'Device disconnected';
  const response=live&&audio.p95_apply_ms>0?audio.p95_apply_ms.toFixed(1)+' ms':'Not measured yet';$('diagnostic-p95').textContent=audio.p95_apply_ms>0?response:'—';$('diagnostic-engine').textContent=live?'Running in tray':'Offline';$('diagnostic-serial').textContent=serial.error||(fresh&&serial.device_id?'Deej S3 · '+serial.device_id+' · Buttons '+Array.from({length:4},(_,i)=>serial.buttons&(1<<i)?i+1:'–').join(' '):fresh?'Receiving slider positions':connected?'Connected, waiting for controller data':'No active controller connection');
  const targets=audio.targets||[];const fingerprint=targets.join('|');available=Array.from(new Set(targets));if(fingerprint!==targetFingerprint){targetFingerprint=fingerprint;renderButtonTargets();$('diagnostic-targets').replaceChildren();if(!targets.length){const empty=document.createElement('p');empty.className='caption';empty.textContent=live?'No audio targets found.':'Start the mixer to discover audio targets.';$('diagnostic-targets').append(empty);}else targets.forEach(target=>{const chip=document.createElement('span');chip.textContent=target;$('diagnostic-targets').append(chip);});}
+ updateS3Status(serial);
  $('button-error').hidden=!audio.button_error;$('button-error').textContent=audio.button_error||'';
  $('audio-error').hidden=!audio.error;$('audio-error').textContent=audio.error||'';
  const positions=serial.positions||[];if(positions.length>count&&positions.length<=32){count=positions.length;renderCards();}else updatePositions(status);

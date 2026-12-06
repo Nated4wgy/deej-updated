@@ -29,6 +29,8 @@ func TestS3DisplayAndActionsRoundTrip(t *testing.T) {
 	}
 	s.Display = DisplaySettings{View: "status", Flip: true, FocusSeconds: 0}
 	s.Display.Labels[4] = "Speakers"
+	s.Display.Theme = DisplayTheme{Accent: "#3344AA", Text: "#FFFFFF"}
+	s.Display.Screensaver = 60
 	s.Buttons = [4]ButtonAction{
 		{Kind: "mute_target", Value: "mic"},
 		{Kind: "open_url", Value: "https://example.com/path"},

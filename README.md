@@ -95,7 +95,7 @@ cd deej-updated
 .\scripts\build_windows.ps1
 ```
 
-The script generates the Windows icon and manifest resources, verifies dependencies, runs Go tests and vet, and creates `bin\deej.exe`, a starter config, license/notice files, build identity and SHA-256 checksums. It will not overwrite an existing `bin\config.yaml`.
+The script uses Node.js 22 and npm to bundle the Lit interface into the executable. It generates the Windows icon and manifest resources, verifies dependencies, runs Go tests and vet, and creates `bin\deej.exe`, a starter config, license/notice files, build identity and SHA-256 checksums. It will not overwrite an existing `bin\config.yaml`.
 
 Optional dashboard checks:
 

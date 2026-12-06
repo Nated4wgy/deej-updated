@@ -9,16 +9,24 @@ import (
 )
 
 type s3TestDevice struct {
-	t     *testing.T
-	token uint32
-	step  int
-	s     *SerialIO
+	t             *testing.T
+	token         uint32
+	step          int
+	s             *SerialIO
+	styleReceived bool
 }
 
 func (*s3TestDevice) close() {}
 
 func (p *s3TestDevice) write(report []byte) error {
 	p.t.Helper()
+	if report[1] == 2 {
+		p.styleReceived = true
+		if binary.LittleEndian.Uint32(report[2:6]) != p.token || binary.LittleEndian.Uint16(report[6:8]) != 0x07e0 || report[14] != 30 {
+			p.t.Fatalf("invalid style report: %x", report)
+		}
+		return nil
+	}
 	if len(report) != s3ReportSize || report[0] != 2 || report[1] != 1 || report[6] != 255 {
 		p.t.Fatalf("invalid initial output report: %x", report)
 	}
@@ -34,6 +42,7 @@ func (p *s3TestDevice) read(report []byte) (bool, error) {
 	p.step++
 	clear(report)
 	report[0], report[1] = 1, 1
+	report[25] = 1
 	binary.LittleEndian.PutUint32(report[2:6], p.token)
 	binary.LittleEndian.PutUint32(report[6:10], uint32(p.step))
 	binary.LittleEndian.PutUint16(report[10:12], 500)
@@ -48,6 +57,9 @@ func (p *s3TestDevice) read(report []byte) (bool, error) {
 		report[20] = 255
 		report[24] = 1
 	case 3:
+		if !p.styleReceived || !p.s.Status().DisplayStyle {
+			p.t.Fatal("display settings were not sent after capability was received")
+		}
 		events := p.s.pending.take()
 		if !p.s.Status().Connected || len(events) != 5 || !events[0].Snapshot {
 			p.t.Fatalf("expected the first complete report as a snapshot: %+v", events)
@@ -102,7 +114,10 @@ func TestS3DisplayReportUsesReservedBytes(t *testing.T) {
 func TestS3RejectsOldReportsAndRebasesButtonCounts(t *testing.T) {
 	s := &SerialIO{deej: &Deej{}, logger: zap.NewNop().Sugar(), pending: newLatestSliders(), reconnect: make(chan struct{}, 1)}
 	device := &s3TestDevice{t: t, s: s}
-	if err := s.readS3(device, "DEEJ-123456789ABC", DefaultSettings()); !errors.Is(err, errReconnectRequested) {
+	cfg := DefaultSettings()
+	cfg.Display.Theme.Accent = "#00ff00"
+	cfg.Display.Screensaver = 30
+	if err := s.readS3(device, "DEEJ-123456789ABC", cfg); !errors.Is(err, errReconnectRequested) {
 		t.Fatalf("expected the pending read to yield to reconnect, got %v", err)
 	}
 }

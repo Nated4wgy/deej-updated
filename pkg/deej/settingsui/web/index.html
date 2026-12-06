@@ -19,10 +19,10 @@
   <button class="nav-item" data-page="s3"><svg><use href="#sliders"/></svg>Display &amp; buttons</button>
   <button class="nav-item" data-page="diagnostics"><svg><use href="#pulse"/></svg>Diagnostics</button>
  </nav>
+ <button class="theme-button" id="theme"><svg><use href="#moon"/></svg><span>Dark mode</span></button>
  <div class="sidebar-bottom"><div class="engine-state"><span class="dot" id="engine-dot"></span><span id="engine-state">Checking mixer</span></div><span class="version" id="version">Deej</span></div>
 </aside>
 <div class="workspace">
-<header><span></span><button class="theme-button" id="theme"><svg><use href="#moon"/></svg><span>Dark mode</span></button></header>
 <main>
 <section class="page active" id="page-mixer">
  <div class="page-heading"><div><h1>Mixer</h1></div><div class="connection-pill" id="connection"><span class="dot"></span><span id="connection-label">Checking connection</span></div></div>
@@ -46,13 +46,25 @@
 </section>
 <section class="page" id="page-s3">
  <div class="page-heading"><h1>Display &amp; buttons</h1></div>
- <p class="caption" id="s3-inactive" hidden>Select Deej S3 in Device settings to use these controls.</p>
+ <p class="caption" id="s3-inactive" role="status" hidden></p>
  <div class="settings-card s3-display">
   <div class="display-controls">
    <h2>Display</h2>
    <label>Default screen<select id="display-view"><option value="mixer">Mixer</option><option value="detail">Slider detail</option><option value="status">Connection status</option></select></label>
    <label>Show slider detail on activity<select id="display-focus"><option value="0">Off</option><option value="1">1 second</option><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="4">4 seconds</option><option value="5">5 seconds</option><option value="6">6 seconds</option><option value="7">7 seconds</option></select></label>
    <label class="check-field"><input id="display-flip" type="checkbox"> Flip screen 180°</label>
+   <label>GIF screensaver<select id="display-idle">
+    <option value="0">Off</option><option value="30">After 30 seconds</option><option value="60">After 1 minute</option>
+    <option value="120">After 2 minutes</option><option value="300">After 5 minutes</option><option value="600">After 10 minutes</option>
+   </select></label>
+   <div class="palette-heading"><h3>Panel colours</h3><button type="button" class="text-button" id="display-reset">Reset colours</button></div>
+   <div class="palette">
+    <label>Meters<input type="color" id="display-accent"></label>
+    <label>Background<input type="color" id="display-background"></label>
+    <label>Text<input type="color" id="display-text"></label>
+    <label>Muted<input type="color" id="display-muted"></label>
+   </div>
+
   </div>
   <div class="preview-area">
    <div class="lcd" id="lcd" role="group" aria-label="Display preview"></div>

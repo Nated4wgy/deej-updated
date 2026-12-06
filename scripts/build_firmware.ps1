@@ -13,7 +13,7 @@ if ($InstallDependencies) {
  Invoke-Arduino core update-index --additional-urls $index
  Invoke-Arduino core install esp32:esp32@3.3.5 --additional-urls $index
  Invoke-Arduino lib update-index
- Invoke-Arduino lib install --no-deps 'Adafruit BusIO@1.17.4' 'Adafruit GFX Library@1.12.4' 'Adafruit ST7735 and ST7789 Library@1.11.0'
+ Invoke-Arduino lib install --no-deps 'Adafruit BusIO@1.17.4' 'Adafruit GFX Library@1.12.4' 'Adafruit ST7735 and ST7789 Library@1.11.0' 'AnimatedGIF@2.2.0'
 }
 $board = 'esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=default,FlashSize=16M,PSRAM=disabled'
 $root = Split-Path -Parent $PSScriptRoot
@@ -24,7 +24,7 @@ $buildDirectory = Join-Path $root 'bin\esp32s3-build'
 Invoke-Arduino compile --fqbn $board --build-path $buildDirectory (Join-Path $root 'arduino\deej-s3')
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Get-ChildItem -LiteralPath $buildDirectory -Filter 'deej-s3.ino*.bin' -File | Copy-Item -Destination $OutputDirectory
-Copy-Item (Join-Path $root 'docs\esp32s3.md') $OutputDirectory
+Copy-Item (Join-Path $root 'docs\esp32s3.md'), (Join-Path $root 'arduino\deej-s3\AnimatedGIF-LICENSE.txt') $OutputDirectory
 Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.bin' -File | ForEach-Object {
  $hash = Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256
  "$($hash.Hash.ToLowerInvariant())  $($_.Name)"

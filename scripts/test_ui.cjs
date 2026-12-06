@@ -4,7 +4,8 @@ const path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
 (async()=>{
  const root=path.resolve(__dirname,'..');const web=path.join(root,'pkg/deej/settingsui/web');
- const html=(await fs.readFile(path.join(web,'index.html'),'utf8')).replace('/*STYLE*/',await fs.readFile(path.join(web,'styles.css'),'utf8')).replace('/*SCRIPT*/',await fs.readFile(path.join(web,'app.js'),'utf8'));
+ const [template,css,js]=await Promise.all(['index.html','styles.css','dist/app.js'].map(file=>fs.readFile(path.join(web,file),'utf8')));
+ const html=template.replace('/*STYLE*/',()=>css).replace('/*SCRIPT*/',()=>js);
  const browser=await chromium.launch({channel:'msedge',headless:true,chromiumSandbox:true});
  try{
   const page=await browser.newPage({viewport:{width:1180,height:850}});const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -13,7 +14,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
    window.fixture={settings:{slider_mapping:{0:['master'],1:['discord.exe']},com_port:'COM4',baud_rate:9600,invert_sliders:false,noise_reduction:'default'},revision:'initial',startup:false,ports:['COM4','COM7'],filename:'C:/Deej/config.yaml',version:'test-preview',has_backup:true,live:true,saved:null,conflict:false};
    window.chrome={webview:{postMessage:message=>{const req=JSON.parse(message);const f=window.fixture;let result=null,error='';switch(req.method){
     case 'initial':result={settings:structuredClone(f.settings),revision:f.revision,startup:f.startup,ports:f.ports,filename:f.filename,version:f.version,has_backup:f.has_backup};break;
-    case 'status':result={live:f.live,status:{serial:{connected:true,port:'COM4',positions:[.3,.5,.8,0,1],last_frame:new Date().toISOString()},audio:{targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
+    case 'status':result={live:f.live,status:{serial:{connected:true,port:f.settings.controller==='esp32s3'?'Deej S3':'COM4',device_id:f.settings.controller==='esp32s3'?'TEST-S3':'',display_style:f.settings.controller==='esp32s3',positions:[.3,.5,.8,0,1],last_frame:new Date().toISOString()},audio:{targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
     case 'save':if(f.conflict){error='settings changed outside this window';break;}f.saved=structuredClone(req.params);f.settings=structuredClone(req.params.settings);f.startup=req.params.startup;f.revision='saved';result=f.revision;break;
     case 'ports':result=f.ports;break;
     case 'browse_app':result='C:/Tools/player.exe';break;
@@ -43,6 +44,10 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.locator('#display-flip').check();
   assert.equal(await page.locator('.lcd.flipped').count(),1);
   await page.locator('#display-focus').selectOption('3');
+  await page.locator('#display-accent').fill('#3456ef');
+  await page.locator('#display-muted').fill('#75204f');
+  assert.equal(await page.locator('#lcd').evaluate(el=>el.style.getPropertyValue('--lcd-accent')),'#3456ef');
+  await page.locator('#display-idle').selectOption('120');
   await page.getByLabel('Button 1',{exact:true}).selectOption('mute_target');
   await page.getByLabel('Audio target',{exact:true}).fill('mic');
   await page.getByLabel('Button 2',{exact:true}).selectOption('open_app');
@@ -54,7 +59,10 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.getByRole('button',{name:'Save changes',exact:true}).click();
   await page.getByText('Settings applied',{exact:true}).waitFor();
   const customized=(await page.evaluate(()=>window.fixture.saved)).settings;
-  assert.deepEqual(customized.display,{view:'status',flip:true,focus_seconds:3,labels:['Desk','','','','']});
+  assert.deepEqual(customized.display,{
+   view:'status',flip:true,focus_seconds:3,labels:['Desk','','','',''],screensaver_seconds:120,
+   theme:{accent:'#3456ef',background:'#101018',text:'#efebef',muted:'#75204f'}
+  });
   assert.deepEqual(customized.buttons.map(({kind,value})=>[kind,value]),[
    ['mute_target','mic'],['open_app','C:/Tools/player.exe'],['open_url','https://example.com/'],['next_screen','']
   ]);
@@ -62,9 +70,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.evaluate(()=>window.fixture.conflict=true);await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByRole('alert').filter({hasText:'settings changed outside this window'}).waitFor();assert.equal(await page.getByRole('button',{name:'Save changes',exact:true}).isEnabled(),true);
   // Revert discards a pending edit and preserves the saved configuration.
   await page.getByRole('button',{name:'Revert',exact:true}).click();await page.getByRole('button',{name:'Discard changes',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#save').disabled);assert.equal(await page.locator('.target-chips').filter({hasText:hostile}).count(),0);
-  for(const viewport of [{width:1180,height:850},{width:900,height:680}]){await page.setViewportSize(viewport);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);const footer=await page.locator('footer').boundingBox();assert.ok(footer.y+footer.height<=viewport.height+1,'save bar must remain visible');}
+  for(const viewport of [{width:1180,height:850},{width:750,height:560}]){await page.setViewportSize(viewport);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);const footer=await page.locator('footer').boundingBox();assert.ok(footer.y+footer.height<=viewport.height+1,'save bar must remain visible');}
   assert.deepEqual(errors,[]);
   if(process.env.UI_SCREENSHOT_DIR){await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});await page.setViewportSize({width:1180,height:850});await page.evaluate(()=>{window.fixture.live=false;window.fixture.conflict=false;});await page.waitForFunction(()=>document.querySelector('#engine-state').textContent==='Mixer offline');await page.waitForFunction(()=>Array.from(document.querySelectorAll('.meter-fill')).every(el=>parseFloat(getComputedStyle(el).width)<0.1));await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-dark.png')});await page.getByRole('button',{name:'Light mode',exact:true}).click();await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-light.png')});}
-  console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, display preview, button assignments, device settings, safe text rendering, conflicts, revert and responsive layout.');
+  console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, panel colours, screensaver settings, display preview, button assignments, device settings, safe text rendering, conflicts, revert and responsive layout.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

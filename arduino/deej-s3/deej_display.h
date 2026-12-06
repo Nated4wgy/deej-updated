@@ -1,9 +1,39 @@
 // Included after DisplayState and the display queue are declared.
 constexpr uint8_t displayConfigured = 0x80;
 constexpr uint8_t mixerView = 0, detailView = 1, statusView = 2;
-constexpr uint16_t background = 0x1083, track = 0x2946;
-constexpr uint16_t textColor = 0xef5d, dimText = 0xa514;
-constexpr uint16_t amber = 0xfde0, red = 0xfacb, green = 0x6e97;
+constexpr uint8_t saverView = 3;
+constexpr uint16_t green = 0x6e97;
+
+uint16_t mix565(uint16_t from, uint16_t to, unsigned amount) {
+  const unsigned remaining = 8 - amount;
+  const unsigned r = (((from >> 11) * remaining + (to >> 11) * amount) / 8) << 11;
+  const unsigned g = ((((from >> 5) & 63) * remaining + ((to >> 5) & 63) * amount) / 8) << 5;
+  const unsigned b = ((from & 31) * remaining + (to & 31) * amount) / 8;
+  return r | g | b;
+}
+
+struct DisplayPalette {
+  const DisplayStyle &style;
+  const uint16_t track = mix565(style.background, style.text, 1);
+  const uint16_t dimText = mix565(style.background, style.text, 6);
+};
+
+struct SaverFrame {
+  Adafruit_ST7789 &screen;
+  const DisplayStyle &style;
+};
+
+void drawSaverLine(GIFDRAW *line) {
+  if (!line->pUser || line->iWidth != 80 || line->iX != 0) return;
+  auto &frame = *static_cast<SaverFrame *>(line->pUser);
+  uint16_t pixels[160];
+  for (int x = 0; x < 80; ++x) {
+    pixels[x * 2] = pixels[x * 2 + 1] = line->pPixels[x] ? frame.style.accent : frame.style.background;
+  }
+  const int y = 54 + (line->iY + line->y) * 2;
+  frame.screen.drawRGBBitmap(80, y, pixels, 160, 1);
+  frame.screen.drawRGBBitmap(80, y + 1, pixels, 160, 1);
+}
 
 bool muted(const DisplayState &state, int id) {
   return state.connected && (state.feedback.muteMask & (1 << id));
@@ -28,73 +58,77 @@ void drawLabel(Adafruit_ST7789 &tft, const DisplayState &state, int id) {
 }
 
 void drawHeader(Adafruit_ST7789 &tft, const DisplayState &state, const char *title) {
-  tft.fillRect(0, 0, 320, 24, track);
+  const DisplayPalette palette{state.style};
+  tft.fillRect(0, 0, 320, 24, palette.track);
   tft.setTextSize(1);
-  tft.setTextColor(textColor);
+  tft.setTextColor(state.style.text);
   tft.setCursor(8, 9);
   tft.print(title);
-  tft.fillCircle(232, 12, 2, state.connected ? green : amber);
+  tft.fillCircle(232, 12, 2, state.connected ? green : state.style.accent);
   tft.setCursor(240, 9);
   tft.print(state.connected ? "Connected" : "Waiting for PC");
 }
 
 void drawMixerColumn(Adafruit_ST7789 &tft, const DisplayState &state, int id) {
+  const DisplayPalette palette{state.style};
   const int x = id * 64;
   const uint8_t level = shownLevel(state, id);
   const bool isMuted = muted(state, id);
-  tft.fillRect(x, 24, 64, 148, background);
-  if (id) tft.drawFastVLine(x, 30, 134, track);
+  tft.fillRect(x, 24, 64, 148, state.style.background);
+  if (id) tft.drawFastVLine(x, 30, 134, palette.track);
   tft.setTextSize(1);
   tft.setCursor(x + 3, 34);
-  tft.setTextColor(textColor);
+  tft.setTextColor(state.style.text);
   drawLabel(tft, state, id);
   tft.setTextSize(2);
   tft.setCursor(x + 8, 51);
   tft.printf("%u%%", level);
   constexpr int meterTop = 76, meterHeight = 70;
   const int fill = level * meterHeight / 100;
-  tft.fillRect(x + 10, meterTop, 44, meterHeight, track);
-  if (fill) tft.fillRect(x + 10, meterTop + meterHeight - fill, 44, fill, isMuted ? red : amber);
+  tft.fillRect(x + 10, meterTop, 44, meterHeight, palette.track);
+  if (fill) tft.fillRect(x + 10, meterTop + meterHeight - fill, 44, fill, isMuted ? state.style.muted : state.style.accent);
   tft.setTextSize(1);
   tft.setCursor(x + 10, 155);
-  tft.setTextColor(isMuted ? red : dimText);
+  tft.setTextColor(isMuted ? state.style.muted : palette.dimText);
   tft.print(isMuted ? "MUTE" : (hasAudioLevel(state, id) ? "VOL" : "INPUT"));
 }
 
 void drawDetail(Adafruit_ST7789 &tft, const DisplayState &state, int id, bool liveInput, bool redraw) {
+  const DisplayPalette palette{state.style};
   const bool isMuted = muted(state, id);
   const bool showInput = liveInput || !hasAudioLevel(state, id);
   const uint8_t level = showInput ? state.position[id] : shownLevel(state, id);
   if (redraw) {
-    tft.fillRect(0, 24, 320, 148, background);
+    tft.fillRect(0, 24, 320, 148, state.style.background);
     tft.setTextSize(2);
     tft.setCursor(12, 37);
-    tft.setTextColor(textColor);
+    tft.setTextColor(state.style.text);
     drawLabel(tft, state, id);
   }
   char percent[5];
   snprintf(percent, sizeof(percent), "%u%%", unsigned(level));
   tft.setTextSize(5);
-  tft.setTextColor(textColor, background);
+  tft.setTextColor(state.style.text, state.style.background);
   tft.setCursor(12, 66);
   tft.printf("%-4s", percent);
   tft.setTextSize(2);
   tft.setCursor(177, 83);
-  tft.setTextColor(isMuted ? red : dimText, background);
+  tft.setTextColor(isMuted ? state.style.muted : palette.dimText, state.style.background);
   tft.printf("%-11s", isMuted ? (showInput ? "Muted input" : "Muted") : (showInput ? "Input" : "Volume"));
   const int fill = level * 296 / 100;
-  if (fill) tft.fillRect(12, 116, fill, 14, isMuted ? red : amber);
-  if (fill < 296) tft.fillRect(12 + fill, 116, 296 - fill, 14, track);
+  if (fill) tft.fillRect(12, 116, fill, 14, isMuted ? state.style.muted : state.style.accent);
+  if (fill < 296) tft.fillRect(12 + fill, 116, 296 - fill, 14, palette.track);
   tft.setTextSize(1);
-  tft.setTextColor(dimText, background);
+  tft.setTextColor(palette.dimText, state.style.background);
   tft.setCursor(12, 148);
   tft.printf("Slider %u of %u   Position %3u%%", id + 1, sliders, state.position[id]);
 }
 
 void drawStatus(Adafruit_ST7789 &tft, const DisplayState &state) {
-  tft.fillRect(0, 24, 320, 148, background);
+  const DisplayPalette palette{state.style};
+  tft.fillRect(0, 24, 320, 148, state.style.background);
   tft.setTextSize(2);
-  tft.setTextColor(textColor);
+  tft.setTextColor(state.style.text);
   tft.setCursor(12, 40);
   tft.print("Deej S3 USB");
   tft.setTextSize(1);
@@ -103,14 +137,14 @@ void drawStatus(Adafruit_ST7789 &tft, const DisplayState &state) {
   for (int id = 0; id < buttons; ++id) {
     const int x = 12 + id * 75;
     const bool down = (state.held & (1 << id)) != 0;
-    tft.fillRect(x, 98, 66, 45, down ? amber : track);
+    tft.fillRect(x, 98, 66, 45, down ? state.style.accent : palette.track);
     tft.setTextSize(2);
-    tft.setTextColor(down ? background : dimText);
+    tft.setTextColor(down ? state.style.background : palette.dimText);
     tft.setCursor(x + 20, 112);
     tft.printf("B%d", id + 1);
   }
   tft.setTextSize(1);
-  tft.setTextColor(dimText);
+  tft.setTextColor(palette.dimText);
   tft.setCursor(12, 155);
   tft.print("Held buttons");
 }
@@ -133,7 +167,10 @@ void runDisplay(void *) {
   uint8_t previousView = 255, previousRotation = 255;
   uint8_t motionBaseline[sliders] = {};
   int activeSlider = 0, drawnSlider = -1;
-  uint32_t focusUntil = 0;
+  uint32_t focusUntil = 0, lastActivity = millis(), nextFrame = 0;
+  static AnimatedGIF saver;
+  saver.begin();
+  bool saverOpen = false;
   bool focusPending = false, focusFromMotion = false, drawnLiveInput = false;
   for (;;) {
     DisplayState state;
@@ -147,6 +184,9 @@ void runDisplay(void *) {
     const uint32_t focusMs = (configured ? ((flags >> 3) & 7) : 2) * 1000;
     const bool newSession = state.connected != last.connected ||
                             state.feedback.token != last.feedback.token;
+    const bool styleChanged = memcmp(&state.style, &last.style, sizeof(state.style)) != 0;
+    if (previousView == 255 || newSession || styleChanged || last.held != state.held ||
+        last.feedback.displayFlags != flags || last.feedback.focus != state.feedback.focus) lastActivity = now;
     if (previousView == 255 || newSession) {
       memcpy(motionBaseline, state.position, sizeof(motionBaseline));
       focusPending = false;
@@ -161,6 +201,7 @@ void runDisplay(void *) {
         }
       }
       if (moved >= 0) {
+        lastActivity = now;
         activeSlider = moved;
         focusUntil = now + focusMs;
         focusPending = focusMs > 0;
@@ -182,7 +223,42 @@ void runDisplay(void *) {
 
     const bool rotated = previousRotation != rotation;
     if (rotated) tft.setRotation(rotation);
-    const bool redraw = rotated || previousView != view;
+    const bool idle = state.style.idleSeconds && !state.held &&
+                      now - lastActivity >= uint32_t(state.style.idleSeconds) * 1000;
+    if (idle) {
+      if (!saverOpen) {
+        saverOpen = saver.openFLASH(const_cast<uint8_t *>(meterGIF), sizeof(meterGIF), drawSaverLine);
+        if (saverOpen) {
+          tft.fillScreen(state.style.background);
+          nextFrame = now;
+        }
+      }
+      if (saverOpen) {
+        if (int32_t(now - nextFrame) >= 0) {
+          SaverFrame frame{tft, state.style};
+          int delayMs = 0;
+          const int result = saver.playFrame(false, &delayMs, &frame);
+          if (result < 0) {
+            saver.close();
+            saverOpen = false;
+            lastActivity = now;
+          } else {
+            nextFrame = now + max(delayMs, 50);
+          }
+        }
+        last = state;
+        previousView = saverView;
+        previousRotation = rotation;
+        vTaskDelay(pdMS_TO_TICKS(20));
+        continue;
+      }
+      lastActivity = now;
+    }
+    if (saverOpen) {
+      saver.close();
+      saverOpen = false;
+    }
+    const bool redraw = rotated || styleChanged || previousView != view;
     if (redraw || newSession) {
       drawHeader(tft, state, view == mixerView ? "MIXER" : view == detailView ? "SLIDER" : "STATUS");
     }

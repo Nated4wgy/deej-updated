@@ -31,7 +31,7 @@ This build is for the Hailege ESP32-S3 DevKitC-style board (listed as N16R8), fi
 
 ## Build and upload
 
-Firmware source is in `arduino/deej-s3`. Run `scripts/build_firmware.ps1 -InstallDependencies` with Arduino CLI on PATH for the first build. It pins ESP32 Arduino core 3.3.5, Adafruit BusIO 1.17.4, GFX 1.12.4 and ST7735/ST7789 1.11.0. It compiles only, with output in `bin/esp32s3`.
+Firmware source is in `arduino/deej-s3`. Run `scripts/build_firmware.ps1 -InstallDependencies` with Arduino CLI on PATH for the first build. It pins ESP32 Arduino core 3.3.5, Adafruit BusIO 1.17.4, GFX 1.12.4 ST7735/ST7789 1.11.0 and AnimatedGIF 2.2.0. It compiles only, with output in `bin/esp32s3`.
 
 For a board already using the XMC recovery bootloader, follow the [application-only update](#updating-a-board-with-the-xmc-recovery-bootloader) below.
 
@@ -41,13 +41,15 @@ Run the matching `deej.exe`. In **Device → Controller**, choose **Deej S3 (USB
 
 ## Display and buttons
 
-Open **Display & buttons** in the Windows app. Set the default screen, optional custom labels (up to 10 characters), and the time to show slider detail after moving a slider or pressing its assigned mute button. Move **Try slider** in the preview to see that behaviour without changing audio.
+Open **Display & buttons** in the Windows app. Set the default screen, optional custom labels (up to 10 characters), and the time to show slider detail after moving a slider or pressing its assigned mute button. Move **Try slider** in the preview to see that behaviour without changing audio. Save changes to send them to a connected Deej S3.
 
 - **Mixer** shows all five channels. **VOL** means Windows reported a common level for the mapped targets. **INPUT** means the screen is showing the physical position instead. A muted channel is marked **MUTE**.
 - **Slider detail** shows a large reading for the last slider moved or muted using a button. During a movement popup, the reading follows the physical slider immediately.
 - **Connection status** shows whether the mixer is online and which buttons are held.
 
 Each of the four buttons can mute a mapped slider or an individual target, open an executable, open an HTTP or HTTPS URL, send the Windows Play/Pause key, or cycle through the three screens. Next screen changes the current view. The default screen is read from settings when the Windows mixer starts.
+
+The **Panel colours** controls set the meter, background, text and mute colours. The optional **GIF screensaver** plays a built-in meter animation. It starts after the selected idle time and clears when you move a slider or press a button. Colour and screensaver settings require the matching firmware.
 
 ## Updating a board with the XMC recovery bootloader
 
@@ -76,7 +78,7 @@ Vendor HID application collection usage page `0xFF48`, usage `0x44`. Windows han
 
 | Direction | ID | Remaining fields |
 | --- | --- | --- |
-| S3 → Windows | 1 | Bytes 6–9 sequence, 10–19 five unsigned slider readings (0–1000), 20–23 four wrapping press counters, 24 held button mask |
+| S3 → Windows | 1 | Bytes 6–9 sequence, 10–19 five unsigned slider readings (0–1000), 20–23 four wrapping press counters, 24 held button mask, 25 display capabilities |
 | Windows → S3 | 2 | Bytes 6–10 five Windows volume percentages (255 if unavailable), 11 mute mask, 12–61 five 10-byte labels, 62 display settings, 63 focus command |
 
-Byte 62 uses bit 7 to indicate display settings, bits 0–1 for page (0 Mixer, 1 Detail, 2 Status), bit 2 for flip, and bits 3–5 for focus duration in seconds. Byte 63 uses bits 0–2 for the focus slider (1–5, 0 dismiss) and bits 3–7 as a changing command counter. A new USB session baselines the focus command. Older firmware ignores those bytes and a zero byte 62 gives newer firmware its landscape defaults. Other reserved bytes are zero. Both sides send a heartbeat every 250 ms and expire a silent peer after 1.5 seconds. The initial input report establishes a fresh slider snapshot and button count baseline. The board stops sending if the host goes silent and waits for fresh feedback. It keeps scanning the controls and never resets solely because Windows is asleep.
+Byte 62 uses bit 7 to indicate display settings, bits 0–1 for page (0 Mixer, 1 Detail, 2 Status), bit 2 for flip, and bits 3–5 for focus duration in seconds. Byte 63 uses bits 0–2 for the focus slider (1–5, 0 dismiss) and bits 3–7 as a changing command counter. A new USB session baselines the focus command. Older firmware ignores those bytes and a zero byte 62 gives newer firmware its landscape defaults. When bit 0 of input byte 25 is set, the host can send display settings using output ID 2 with type 2 in byte 1. Bytes 2–5 carry the same token as the mixer reports. Bytes 6–13 contain four RGB565 colours (accent, background, text, mute) and bytes 14–15 contain the screensaver timeout in seconds, with zero meaning off. Only the regular version-1 feedback refreshes the USB watchdog. Other reserved bytes are zero. Both sides send a heartbeat every 250 ms and expire a silent peer after 1.5 seconds. The initial input report establishes a fresh slider snapshot and button count baseline. The board stops sending if the host goes silent and waits for fresh feedback. It keeps scanning the controls and never resets solely because Windows is asleep.

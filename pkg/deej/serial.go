@@ -91,14 +91,15 @@ func (q *latestSliders) take() []SliderMoveEvent {
 }
 
 type SerialStatus struct {
-	Connected bool      `json:"connected"`
-	Port      string    `json:"port"`
-	Error     string    `json:"error,omitempty"`
-	Positions []float32 `json:"positions"`
-	LastFrame time.Time `json:"last_frame"`
-	DeviceID  string    `json:"device_id,omitempty"`
-	Buttons   byte      `json:"buttons,omitempty"`
-	s3Token   uint32
+	Connected    bool      `json:"connected"`
+	Port         string    `json:"port"`
+	Error        string    `json:"error,omitempty"`
+	Positions    []float32 `json:"positions"`
+	LastFrame    time.Time `json:"last_frame"`
+	DeviceID     string    `json:"device_id,omitempty"`
+	Buttons      byte      `json:"buttons,omitempty"`
+	DisplayStyle bool      `json:"display_style,omitempty"`
+	s3Token      uint32
 }
 type SerialIO struct {
 	deej    *Deej

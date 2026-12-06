@@ -17,7 +17,7 @@ import (
 	"unsafe"
 )
 
-//go:embed web/*
+//go:embed web/index.html web/styles.css web/dist/app.js
 var assets embed.FS
 
 func ReportError(err error) { walk.MsgBox(nil, "Deej", err.Error(), walk.MsgBoxIconError) }
@@ -53,8 +53,8 @@ func Show(filename, executable, version string) (resultErr error) {
 	defer mw.Dispose()
 	mw.SetLayout(walk.NewVBoxLayout())
 	mw.SetTitle("Deej")
-	mw.SetSize(walk.Size{Width: 1180, Height: 850})
-	mw.SetMinMaxSize(walk.Size{Width: 880, Height: 650}, walk.Size{})
+	mw.SetSize(walk.Size{Width: 1040, Height: 760})
+	mw.SetMinMaxSize(walk.Size{Width: 750, Height: 560}, walk.Size{})
 	if icon, err := walk.NewIconFromResourceId(1); err == nil {
 		mw.SetIcon(icon)
 		defer icon.Dispose()
@@ -172,7 +172,7 @@ func Show(filename, executable, version string) (resultErr error) {
 	}
 	html, _ := assets.ReadFile("web/index.html")
 	css, _ := assets.ReadFile("web/styles.css")
-	js, _ := assets.ReadFile("web/app.js")
+	js, _ := assets.ReadFile("web/dist/app.js")
 	document := strings.Replace(string(html), "/*STYLE*/", string(css), 1)
 	document = strings.Replace(document, "/*SCRIPT*/", string(js), 1)
 	mw.AsContainerBase().SizeChanged().Attach(func() {

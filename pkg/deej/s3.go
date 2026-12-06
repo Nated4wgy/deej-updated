@@ -12,21 +12,23 @@ import (
 )
 
 const (
-	s3Controller = "esp32s3"
-	s3Sliders    = 5
-	s3Buttons    = 4
-	s3ReportSize = 64
-	s3Version    = 1
-	s3Unknown    = 255
-	s3Heartbeat  = 250 * time.Millisecond
-	s3Stall      = 1500 * time.Millisecond
+	s3Controller    = "esp32s3"
+	s3Sliders       = 5
+	s3Buttons       = 4
+	s3ReportSize    = 64
+	s3Version       = 1
+	s3DisplayReport = 2
+	s3Unknown       = 255
+	s3Heartbeat     = 250 * time.Millisecond
+	s3Stall         = 1500 * time.Millisecond
 )
 
 type s3Input struct {
-	sequence  uint32
-	positions [s3Sliders]uint16
-	presses   [s3Buttons]byte
-	held      byte
+	sequence     uint32
+	positions    [s3Sliders]uint16
+	presses      [s3Buttons]byte
+	held         byte
+	displayStyle bool
 }
 
 type s3Feedback struct {
@@ -62,6 +64,7 @@ func decodeS3Input(report []byte, token uint32) (s3Input, error) {
 		return s3Input{}, errors.New("invalid S3 button state")
 	}
 	input.held = report[24]
+	input.displayStyle = report[25]&1 != 0
 	return input, nil
 }
 
@@ -85,6 +88,17 @@ func (f s3Feedback) report(token uint32) [s3ReportSize]byte {
 		}
 	}
 	return out
+}
+
+func (d DisplaySettings) styleReport(token uint32) [s3ReportSize]byte {
+	report := [s3ReportSize]byte{2, s3DisplayReport}
+	binary.LittleEndian.PutUint32(report[2:6], token)
+	for i, color := range d.Theme.colors() {
+		rgb, _ := rgb565(color) // The configuration has already been validated.
+		binary.LittleEndian.PutUint16(report[6+2*i:], rgb)
+	}
+	binary.LittleEndian.PutUint16(report[14:16], d.Screensaver)
+	return report
 }
 
 type s3Connection interface {
@@ -129,7 +143,9 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 	}
 
 	var buffer [s3ReportSize]byte
-	var last, lastHeartbeat, connectedAt time.Time
+	var last, lastHeartbeat, lastStyle, connectedAt time.Time
+	var previousStyle [s3ReportSize]byte
+	style := cfg.Display.styleReport(token)
 	var previous s3Input
 	var lastPositions [s3Sliders]float32
 	feedback := emptyS3Feedback()
@@ -147,6 +163,7 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 				return nil
 			}
 			cfg = next
+			style = cfg.Display.styleReport(token)
 		default:
 		}
 		now := time.Now()
@@ -168,6 +185,14 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 				return fmt.Errorf("write Deej S3 report: %w", err)
 			}
 			lastHeartbeat, previousFeedback = now, feedback
+		}
+		if previous.displayStyle {
+			if style != previousStyle || now.Sub(lastStyle) >= 2*time.Second {
+				if err := p.write(style[:]); err != nil {
+					return fmt.Errorf("write Deej S3 display settings: %w", err)
+				}
+				lastStyle, previousStyle = now, style
+			}
 		}
 		ok, err := p.read(buffer[:])
 		if err != nil {
@@ -203,7 +228,7 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 		}
 		s.mu.Lock()
 		s.status = SerialStatus{Connected: true, Port: "Deej S3", Positions: positions, LastFrame: last,
-			DeviceID: strings.TrimPrefix(id, "DEEJ-"), Buttons: input.held, s3Token: token}
+			DeviceID: strings.TrimPrefix(id, "DEEJ-"), Buttons: input.held, DisplayStyle: input.displayStyle, s3Token: token}
 		s.mu.Unlock()
 		for i, value := range positions {
 			if first || util.SignificantlyDifferent(lastPositions[i], value, cfg.NoiseReductionLevel) {

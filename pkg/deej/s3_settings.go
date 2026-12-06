@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -15,6 +16,8 @@ const (
 )
 
 type DisplaySettings struct {
+	Theme        DisplayTheme      `json:"theme" yaml:"theme,omitempty"`
+	Screensaver  uint16            `json:"screensaver_seconds" yaml:"screensaver_seconds,omitempty"`
 	View         string            `json:"view" yaml:"view"`
 	Flip         bool              `json:"flip" yaml:"flip"`
 	FocusSeconds uint8             `json:"focus_seconds" yaml:"focus_seconds"`
@@ -29,6 +32,16 @@ func (d DisplaySettings) validate() error {
 	}
 	if d.FocusSeconds > 7 {
 		return fmt.Errorf("display focus duration must be between 0 and 7 seconds")
+	}
+	switch d.Screensaver {
+	case 0, 30, 60, 120, 300, 600:
+	default:
+		return fmt.Errorf("choose a supported screensaver delay")
+	}
+	for _, color := range d.Theme.colors() {
+		if _, err := rgb565(color); err != nil {
+			return err
+		}
 	}
 	for _, label := range d.Labels {
 		if len(label) > 40 {
@@ -58,6 +71,34 @@ func (d DisplaySettings) reportFlags(view byte) byte {
 		flags |= 1 << 2
 	}
 	return flags
+}
+
+type DisplayTheme struct {
+	Accent     string `json:"accent" yaml:"accent,omitempty"`
+	Background string `json:"background" yaml:"background,omitempty"`
+	Text       string `json:"text" yaml:"text,omitempty"`
+	Muted      string `json:"muted" yaml:"muted,omitempty"`
+}
+
+func (t DisplayTheme) colors() [4]string {
+	colors := [4]string{t.Accent, t.Background, t.Text, t.Muted}
+	defaults := [4]string{"#FFBF00", "#101018", "#EFEBEF", "#FF5958"}
+	for i, color := range colors {
+		if color == "" {
+			colors[i] = defaults[i]
+		}
+	}
+	return colors
+}
+
+func rgb565(color string) (uint16, error) {
+	if len(color) == 7 && color[0] == '#' {
+		rgb, err := strconv.ParseUint(color[1:], 16, 24)
+		if err == nil {
+			return uint16((rgb>>8)&0xf800 | (rgb>>5)&0x07e0 | (rgb>>3)&0x1f), nil
+		}
+	}
+	return 0, fmt.Errorf("display colours must use #RRGGBB")
 }
 
 type ButtonAction struct {
