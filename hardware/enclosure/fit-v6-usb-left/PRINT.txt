@@ -1,0 +1,20 @@
+DEEJ V6 WITH LEFT REAR USB OPENING
+
+deej-base-v6-usb-left.stl is the updated base. The 14 × 8 mm USB-C
+opening is on the left of the two connectors when looking straight at
+the rear from outside. The cable opening and controller mount keep their
+previous dimensions.
+
+deej-usb-left-fit-test.stl is a smaller rear bay test. It includes
+the board supports and the actual rear opening from the revised base.
+Seat the board on the supports and check that the cable seats fully.
+
+Open deej-lid-v6-bold-labels.3mf in Bambu Studio and select your printer
+preset. Expand the lid in Objects and assign contrasting filament colours
+to the first part (lid body) and second part (lettering). Slice them as
+one object. Both parts are aligned face-down with a flush 0.6 mm inlay.
+
+To edit the lettering, use the Slider labels and Button labels sections of
+deej-2-case.scad. Use Lid Preview and press F5 to see the colours. Render
+and export lid_body and lid_text separately, then import both STLs at once
+as one object with multiple parts to keep them aligned.
