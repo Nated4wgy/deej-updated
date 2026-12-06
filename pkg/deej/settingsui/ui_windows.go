@@ -131,6 +131,16 @@ func Show(filename, executable, version string) (resultErr error) {
 			}
 		case "ports":
 			value, err = serial.GetPortsList()
+		case "browse_app":
+			dialog := walk.FileDialog{
+				Title:  "Choose an application",
+				Filter: "Windows applications (*.exe)|*.exe",
+			}
+			var selected bool
+			selected, err = dialog.ShowOpen(mw)
+			if selected {
+				value = dialog.FilePath
+			}
 		case "start":
 			err = s.start()
 		case "config":

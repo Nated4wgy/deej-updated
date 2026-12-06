@@ -35,6 +35,8 @@ struct Feedback {
   uint32_t received = 0;
   uint8_t volume[sliders] = {noAudio, noAudio, noAudio, noAudio, noAudio};
   uint8_t muteMask = 0;
+  uint8_t displayFlags = 0;
+  uint8_t focus = 0;
   char label[sliders][11] = {};
 };
 
@@ -72,6 +74,8 @@ class ControllerHID : public USBHIDDevice {
     if (!next.token) return;
     next.received = millis();
     next.muteMask = data[10];
+    next.displayFlags = data[61];
+    next.focus = data[62];
     for (int i = 0; i < sliders; ++i) {
       next.volume[i] = data[5 + i];
       for (int j = 0; j < 10; ++j) {
@@ -140,62 +144,7 @@ void sendInput(uint32_t now, uint8_t held) {
   }
 }
 
-void runDisplay(void *) {
-  Adafruit_ST7789 tft(&SPI, tftCs, tftDc, tftReset);
-  SPI.begin(tftSck, -1, tftMosi, tftCs);
-  tft.init(172, 320);
-  tft.setSPISpeed(20000000);
-  tft.setRotation(0);
-  tft.fillScreen(ST77XX_BLACK);
-  tft.setTextWrap(false);
-  DisplayState last;
-  bool first = true;
-  for (;;) {
-    DisplayState state;
-    xQueueReceive(displayQueue, &state, portMAX_DELAY);
-    if (first || last.connected != state.connected || last.held != state.held) {
-      tft.fillRect(0, 0, 172, 45, ST77XX_BLACK);
-      tft.setTextSize(2);
-      tft.setTextColor(ST77XX_WHITE);
-      tft.setCursor(8, 5);
-      tft.print(state.connected ? "Connected" : "Waiting for PC");
-      tft.setTextSize(1);
-      tft.setCursor(8, 30);
-      for (int i = 0; i < buttons; ++i) {
-        tft.setTextColor((state.held & (1 << i)) ? ST77XX_GREEN : ST77XX_WHITE);
-        tft.printf("B%d  ", i + 1);
-      }
-    }
-
-    for (int i = 0; i < sliders; ++i) {
-      bool muted = state.connected && (state.feedback.muteMask & (1 << i));
-      bool lastMuted = last.connected && (last.feedback.muteMask & (1 << i));
-      uint8_t volume = state.connected ? state.feedback.volume[i] : noAudio;
-      uint8_t lastVolume = last.connected ? last.feedback.volume[i] : noAudio;
-      const char *label = state.connected ? state.feedback.label[i] : "";
-      const char *lastLabel = last.connected ? last.feedback.label[i] : "";
-      if (!first && muted == lastMuted && volume == lastVolume &&
-          state.position[i] == last.position[i] && strcmp(label, lastLabel) == 0) continue;
-
-      int y = 48 + 54 * i;
-      tft.fillRect(4, y, 164, 49, ST77XX_BLACK);
-      tft.setTextColor(ST77XX_WHITE);
-      tft.setTextSize(2);
-      tft.setCursor(8, y + 2);
-      if (*label) tft.printf("%d %s", i + 1, label);
-      else tft.printf("Slider %d", i + 1);
-      tft.setTextSize(1);
-      tft.setCursor(8, y + 22);
-      if (volume <= 100) tft.printf("Input %u%%   PC %u%%%s", state.position[i], volume, muted ? " MUTE" : "");
-      else tft.printf("Input %u%%   PC --%s", state.position[i], muted ? " MUTE" : "");
-      tft.drawRect(8, y + 36, 156, 6, ST77XX_WHITE);
-      tft.fillRect(9, y + 37, state.position[i] * 154 / 100, 4, muted ? ST77XX_RED : ST77XX_CYAN);
-    }
-    last = state;
-    first = false;
-    vTaskDelay(pdMS_TO_TICKS(50));
-  }
-}
+#include "deej_display.h"
 }  // namespace
 
 void setup() {

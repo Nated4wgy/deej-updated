@@ -1,6 +1,7 @@
 package deej
 
 import (
+	"errors"
 	"math"
 	"strings"
 	"time"
@@ -16,12 +17,16 @@ type s3AudioSession interface {
 // S3 audio state is collected on the existing COM worker. USB I/O never
 // touches a Core Audio interface.
 func (m *sessionMap) s3Targets(id int) []s3AudioSession {
+	return m.s3AudioTargets(m.config.SliderMapping[id], id)
+}
+
+func (m *sessionMap) s3AudioTargets(mapping []string, slider int) []s3AudioSession {
 	var targets []s3AudioSession
 	seen := map[string]bool{}
-	for _, target := range m.config.SliderMapping[id] {
+	for _, target := range mapping {
 		var keys []string
-		if strings.EqualFold(target, "deej.current") {
-			keys = m.foregroundTargets[id]
+		if slider >= 0 && strings.EqualFold(target, "deej.current") {
+			keys = m.foregroundTargets[slider]
 		} else {
 			keys = m.resolveTarget(target)
 		}
@@ -43,6 +48,8 @@ func (m *sessionMap) s3Targets(id int) []s3AudioSession {
 func (m *sessionMap) updateS3Feedback() {
 	capturedAt := time.Now()
 	feedback := emptyS3Feedback()
+	feedback.flags = m.config.Display.reportFlags(m.s3View)
+	feedback.focus = m.s3Focus
 	if m.deej.serial.isS3Connected() {
 		for id := range feedback.volumes {
 			mapping := m.config.SliderMapping[id]
@@ -53,6 +60,9 @@ func (m *sessionMap) updateS3Feedback() {
 				feedback.labels[id] = strings.TrimPrefix(label, "deej.")
 			default:
 				feedback.labels[id] = "Group"
+			}
+			if label := strings.TrimSpace(m.config.Display.Labels[id]); label != "" {
+				feedback.labels[id] = label
 			}
 			targets := m.s3Targets(id)
 			if len(targets) == 0 {
@@ -98,35 +108,109 @@ func (m *sessionMap) s3DisplayFeedback(connectedAt time.Time) s3Feedback {
 	return m.s3Feedback
 }
 
-func (m *sessionMap) handleS3Buttons(pressed byte) {
-	if pressed == 0 || m.config.Controller != s3Controller || !m.deej.serial.isS3Connected() {
+func (m *sessionMap) noteS3Focus(slider int) {
+	// Three low bits name a slider (1–5), or zero to dismiss. Upper bits
+	// change on every press so repeated actions on one slider remain visible.
+	m.s3Focus = ((m.s3Focus & 0xf8) + 8) | byte(slider+1)
+}
+
+func (m *sessionMap) handleS3Buttons(presses []buttonPress) {
+	if len(presses) == 0 || m.config.Controller != s3Controller {
 		return
 	}
-	for id := 0; id < s3Buttons; id++ {
-		if pressed&(1<<id) == 0 {
+	for _, press := range presses {
+		if !m.buttonPressCurrent(press) {
 			continue
 		}
-		targets := m.s3Targets(id)
-		if len(targets) == 0 {
-			continue
-		}
-		allMuted, readable := true, true
-		for _, target := range targets {
-			muted, err := target.ReadMute()
-			if err != nil {
-				m.logger.Warnw("Read mute", "error", err)
-				readable = false
-				break
+		action := m.config.Buttons[press.id]
+		var err error
+		switch action.Kind {
+		case "mute_slider":
+			err = toggleMute(m.s3Targets(action.Slider))
+			m.noteS3Focus(action.Slider)
+		case "mute_target":
+			key := strings.TrimSpace(action.Value)
+			err = toggleMute(m.s3AudioTargets([]string{key}, -1))
+			m.focusS3Target(key)
+		case "next_screen":
+			m.s3View = (m.s3View + 1) % displayViewCount
+			m.noteS3Focus(-1)
+		case "open_app", "open_url", "play_pause":
+			select {
+			case m.buttonActions <- buttonJob{press: press, action: action}:
+				continue
+			default:
+				err = errors.New("button action queue is busy")
 			}
-			allMuted = allMuted && muted
+		default:
+			continue
 		}
-		if readable {
-			for _, target := range targets {
-				if err := target.SetMute(!allMuted); err != nil {
-					m.logger.Warnw("Set mute", "error", err)
-				}
+		m.setButtonError(err)
+	}
+	m.updateS3Feedback()
+}
+
+func (m *sessionMap) focusS3Target(key string) {
+	for id := 0; id < s3Sliders; id++ {
+		for _, target := range m.config.SliderMapping[id] {
+			if strings.EqualFold(key, target) {
+				m.noteS3Focus(id)
+				return
 			}
 		}
 	}
-	m.updateS3Feedback()
+}
+
+func toggleMute(targets []s3AudioSession) error {
+	if len(targets) == 0 {
+		return errors.New("no active audio target for this button")
+	}
+	allMuted := true
+	for _, target := range targets {
+		muted, err := target.ReadMute()
+		if err != nil {
+			return err
+		}
+		allMuted = allMuted && muted
+	}
+	var result error
+	for _, target := range targets {
+		if err := target.SetMute(!allMuted); err != nil {
+			result = err
+		}
+	}
+	return result
+}
+
+type buttonJob struct {
+	press  buttonPress
+	action ButtonAction
+}
+
+func (m *sessionMap) buttonPressCurrent(press buttonPress) bool {
+	return press.token != 0 && press.token == m.deej.serial.currentS3Token() &&
+		time.Since(press.received) < time.Second
+}
+
+func (m *sessionMap) runButtonActions() {
+	for {
+		select {
+		case <-m.stop:
+			return
+		case job := <-m.buttonActions:
+			if m.buttonPressCurrent(job.press) && m.deej.config.Snapshot().Buttons[job.press.id] == job.action {
+				m.setButtonError(runSystemButtonAction(job.action))
+			}
+		}
+	}
+}
+
+func (m *sessionMap) setButtonError(err error) {
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	m.status.ButtonError = ""
+	if err != nil {
+		m.status.ButtonError = err.Error()
+		m.logger.Warnw("Button action", "error", err)
+	}
 }

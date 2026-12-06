@@ -52,7 +52,7 @@ func (p *s3TestDevice) read(report []byte) (bool, error) {
 		if !p.s.Status().Connected || len(events) != 5 || !events[0].Snapshot {
 			p.t.Fatalf("expected the first complete report as a snapshot: %+v", events)
 		}
-		if p.s.pending.takeButtons() != 0 {
+		if len(p.s.pending.takeButtons()) != 0 {
 			p.t.Fatal("replayed an old button count")
 		}
 		// The press counter wraps. A single press still toggles once.
@@ -63,19 +63,40 @@ func (p *s3TestDevice) read(report []byte) (bool, error) {
 		if len(events) != 1 || events[0].Snapshot || events[0].PercentValue != 0.8 {
 			p.t.Fatalf("expected new slider movement: %+v", events)
 		}
-		if p.s.pending.takeButtons() != 1 {
+		if pressed := p.s.pending.takeButtons(); len(pressed) != 1 || pressed[0].id != 0 {
 			p.t.Fatal("missed a debounced button press")
 		}
 		binary.LittleEndian.PutUint32(report[6:10], 3)
 		report[20] = 1
 		binary.LittleEndian.PutUint16(report[10:12], 700)
 	case 5:
-		if len(p.s.pending.take()) != 0 || p.s.pending.takeButtons() != 0 {
+		if len(p.s.pending.take()) != 0 || len(p.s.pending.takeButtons()) != 0 {
 			p.t.Fatal("processed a repeated sequence number")
+		}
+		// Two presses between USB reads must survive for actions like Next screen.
+		report[20] = 2
+	case 6:
+		presses := p.s.pending.takeButtons()
+		if len(presses) != 2 || presses[0].id != 0 || presses[1].id != 0 ||
+			presses[0].token != p.token || p.s.currentS3Token() != p.token {
+			p.t.Fatalf("expected two current button presses, got %+v", presses)
 		}
 		p.s.Reconnect()
 	}
 	return true, nil
+}
+
+func TestS3DisplayReportUsesReservedBytes(t *testing.T) {
+	feedback := emptyS3Feedback()
+	feedback.labels[4] = "1234567890"
+	display := DisplaySettings{View: "status", Flip: true, FocusSeconds: 3}
+	feedback.flags = display.reportFlags(display.initialView())
+	feedback.focus = (9 << 3) | 5
+	packet := feedback.report(42)
+	if packet[1] != 1 || string(packet[52:62]) != feedback.labels[4] ||
+		packet[62] != 0x9e || packet[63] != 77 {
+		t.Fatalf("invalid display extension: %x", packet[52:])
+	}
 }
 
 func TestS3RejectsOldReportsAndRebasesButtonCounts(t *testing.T) {

@@ -20,16 +20,18 @@ const userConfigFilepath = "config.yaml"
 const maxSliders = 32
 
 type Settings struct {
-	Controller          string           `json:"controller"`
-	SliderMapping       map[int][]string `json:"slider_mapping"`
-	COMPort             string           `json:"com_port"`
-	BaudRate            int              `json:"baud_rate"`
-	InvertSliders       bool             `json:"invert_sliders"`
-	NoiseReductionLevel string           `json:"noise_reduction"`
+	Display             DisplaySettings         `json:"display"`
+	Buttons             [s3Buttons]ButtonAction `json:"buttons"`
+	Controller          string                  `json:"controller"`
+	SliderMapping       map[int][]string        `json:"slider_mapping"`
+	COMPort             string                  `json:"com_port"`
+	BaudRate            int                     `json:"baud_rate"`
+	InvertSliders       bool                    `json:"invert_sliders"`
+	NoiseReductionLevel string                  `json:"noise_reduction"`
 }
 
 func DefaultSettings() Settings {
-	return Settings{Controller: "serial", SliderMapping: map[int][]string{0: {"master"}}, COMPort: "COM4", BaudRate: 9600, NoiseReductionLevel: "default"}
+	return Settings{Display: DisplaySettings{View: "mixer", FocusSeconds: 2}, Buttons: defaultButtonActions(), Controller: "serial", SliderMapping: map[int][]string{0: {"master"}}, COMPort: "COM4", BaudRate: 9600, NoiseReductionLevel: "default"}
 }
 func cloneSettings(s Settings) Settings {
 	r := s
@@ -40,6 +42,14 @@ func cloneSettings(s Settings) Settings {
 	return r
 }
 func (s Settings) Validate() error {
+	if err := s.Display.validate(); err != nil {
+		return err
+	}
+	for id, action := range s.Buttons {
+		if err := action.validate(); err != nil {
+			return fmt.Errorf("button %d: %w", id+1, err)
+		}
+	}
 	if s.Controller != "" && s.Controller != "serial" && s.Controller != s3Controller {
 		return fmt.Errorf("controller must be serial or esp32s3")
 	}
@@ -86,6 +96,13 @@ func ParseSettings(data []byte) (Settings, error) {
 		seen[key] = true
 		var err error
 		switch key {
+		case "display":
+			err = node.Decode(&s.Display)
+		case "buttons":
+			if node.Kind != yaml.SequenceNode || len(node.Content) != s3Buttons {
+				return s, fmt.Errorf("buttons must contain exactly %d assignments", s3Buttons)
+			}
+			err = node.Decode(&s.Buttons)
 		case "controller":
 			err = node.Decode(&s.Controller)
 		case "com_port":
@@ -168,7 +185,7 @@ func SaveSettings(filename string, s Settings) error {
 	fields := []struct {
 		key   string
 		value interface{}
-	}{{"slider_mapping", s.SliderMapping}, {"controller", s.Controller}, {"com_port", s.COMPort}, {"baud_rate", s.BaudRate}, {"invert_sliders", s.InvertSliders}, {"noise_reduction", s.NoiseReductionLevel}}
+	}{{"display", s.Display}, {"buttons", s.Buttons}, {"slider_mapping", s.SliderMapping}, {"controller", s.Controller}, {"com_port", s.COMPort}, {"baud_rate", s.BaudRate}, {"invert_sliders", s.InvertSliders}, {"noise_reduction", s.NoiseReductionLevel}}
 	mapping := doc.Content[0]
 	for _, field := range fields {
 		var value yaml.Node

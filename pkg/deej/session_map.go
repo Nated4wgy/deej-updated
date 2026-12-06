@@ -2,13 +2,16 @@ package deej
 
 import (
 	"fmt"
-	"github.com/omriharel/deej/pkg/deej/util"
-	"go.uber.org/zap"
+	"maps"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/omriharel/deej/pkg/deej/util"
+	"go.uber.org/zap"
 )
 
 const (
@@ -30,6 +33,7 @@ type AudioStatus struct {
 	P95ApplyMS        float64  `json:"p95_apply_ms"`
 	MaxApplyMS        float64  `json:"max_apply_ms"`
 	LastDiscoveryMS   float64  `json:"last_discovery_ms"`
+	ButtonError       string   `json:"button_error,omitempty"`
 }
 type sessionMap struct {
 	foreground        func() ([]string, error)
@@ -52,10 +56,13 @@ type sessionMap struct {
 	lastRefresh       time.Time
 	s3Feedback        s3Feedback
 	lastS3Feedback    time.Time
+	s3View            byte
+	s3Focus           byte
+	buttonActions     chan buttonJob
 }
 
 func newSessionMap(d *Deej, logger *zap.SugaredLogger, finder SessionFinder) (*sessionMap, error) {
-	return &sessionMap{foreground: util.GetCurrentWindowProcessNames, foregroundTargets: map[int][]string{}, deej: d, logger: logger.Named("sessions"), sessionFinder: finder, m: map[string][]Session{}, desired: map[int]SliderMoveEvent{}, refresh: make(chan bool, 1), stop: make(chan struct{}), done: make(chan struct{}), reload: d.config.SubscribeToChanges()}, nil
+	return &sessionMap{foreground: util.GetCurrentWindowProcessNames, foregroundTargets: map[int][]string{}, deej: d, logger: logger.Named("sessions"), sessionFinder: finder, m: map[string][]Session{}, desired: map[int]SliderMoveEvent{}, buttonActions: make(chan buttonJob, maxPendingButtons), refresh: make(chan bool, 1), stop: make(chan struct{}), done: make(chan struct{}), reload: d.config.SubscribeToChanges()}, nil
 }
 func (m *sessionMap) Status() AudioStatus {
 	m.statusMu.Lock()
@@ -90,6 +97,7 @@ func (m *sessionMap) run(ready chan<- error) {
 	defer m.clear()
 	m.loadConfig()
 	m.discover()
+	go m.runButtonActions()
 	ready <- nil
 	// Discovery is bounded in frequency and never blocks serial ingestion. Core Audio pointers
 	// remain on this initialized MTA thread throughout discovery, application and release.
@@ -105,8 +113,12 @@ func (m *sessionMap) run(ready chan<- error) {
 		case <-m.stop:
 			return
 		case <-m.reload:
-			m.loadConfig()
-			m.reapply()
+			if m.loadConfig() {
+				m.reapply()
+			}
+			if m.config.Controller == s3Controller {
+				m.updateS3Feedback()
+			}
 		case force := <-m.refresh:
 			if force || time.Since(m.lastRefresh) >= time.Second {
 				m.discover()
@@ -133,9 +145,21 @@ func (m *sessionMap) run(ready chan<- error) {
 		}
 	}
 }
-func (m *sessionMap) loadConfig() {
-	m.foregroundTargets = map[int][]string{}
+func (m *sessionMap) loadConfig() bool {
+	previous, first := m.config, m.configRevision == ""
 	m.config, m.configRevision, _ = m.deej.config.SnapshotState()
+	mappingChanged := !maps.EqualFunc(previous.SliderMapping, m.config.SliderMapping, slices.Equal[[]string])
+	if mappingChanged {
+		m.foregroundTargets = map[int][]string{}
+	}
+	if first || previous.Display.View != m.config.Display.View || previous.Controller != m.config.Controller {
+		m.s3View = m.config.Display.initialView()
+		m.noteS3Focus(-1)
+	}
+	if previous.Buttons != m.config.Buttons {
+		m.deej.serial.pending.takeButtons()
+		m.setButtonError(nil)
+	}
 	if m.configRevision == "" {
 		m.config.SliderMapping = map[int][]string{}
 	}
@@ -143,6 +167,8 @@ func (m *sessionMap) loadConfig() {
 	m.status.ConfigRevision = m.configRevision
 	m.status.EffectiveSettings = cloneSettings(m.config)
 	m.statusMu.Unlock()
+	return mappingChanged || previous.Controller != m.config.Controller || previous.InvertSliders != m.config.InvertSliders ||
+		previous.NoiseReductionLevel != m.config.NoiseReductionLevel || previous.COMPort != m.config.COMPort || previous.BaudRate != m.config.BaudRate
 }
 func (m *sessionMap) discover() {
 	start := time.Now()

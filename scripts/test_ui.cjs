@@ -16,6 +16,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
     case 'status':result={live:f.live,status:{serial:{connected:true,port:'COM4',positions:[.3,.5,.8,0,1],last_frame:new Date().toISOString()},audio:{targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
     case 'save':if(f.conflict){error='settings changed outside this window';break;}f.saved=structuredClone(req.params);f.settings=structuredClone(req.params.settings);f.startup=req.params.startup;f.revision='saved';result=f.revision;break;
     case 'ports':result=f.ports;break;
+    case 'browse_app':result='C:/Tools/player.exe';break;
     case 'restore':f.settings.slider_mapping={0:['master']};f.revision='restored';break;
    }queueMicrotask(()=>window.deejReceive({id:req.id,result,error}));}}};
   });
@@ -25,19 +26,45 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByText('Settings applied',{exact:true}).waitFor();
   const saved=await page.evaluate(()=>window.fixture.saved);assert.deepEqual(saved.settings.slider_mapping['0'],['master','deej.current']);assert.equal(saved.expected_revision,'initial');
   await page.getByRole('button',{name:'Dark mode',exact:true}).click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
-  await page.getByRole('button',{name:'Device & preferences',exact:true}).click();await page.getByRole('button',{name:'Low',exact:true}).click();await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByText('Settings applied',{exact:true}).waitFor();assert.equal((await page.evaluate(()=>window.fixture.saved)).settings.noise_reduction,'low');
+  await page.getByRole('button',{name:'Device settings',exact:true}).click();await page.getByRole('button',{name:'Low',exact:true}).click();await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByText('Settings applied',{exact:true}).waitFor();assert.equal((await page.evaluate(()=>window.fixture.saved)).settings.noise_reduction,'low');
   await page.locator('#controller-type').selectOption('esp32s3');
   assert.equal(await page.locator('#serial-fields').isHidden(),true);
   await page.getByRole('button',{name:'Save changes',exact:true}).click();
   await page.getByText('Settings applied',{exact:true}).waitFor();
   assert.equal((await page.evaluate(()=>window.fixture.saved)).settings.controller,'esp32s3');
-  await page.getByRole('button',{name:'Mixer 5',exact:true}).click();await page.getByRole('button',{name:'Add target to slider 2',exact:true}).click();const hostile='<img src=x onerror=alert(1)>';await page.getByRole('textbox',{name:'Search targets',exact:true}).fill(hostile);await page.locator('#add-manual').click();assert.equal(await page.locator('.target-chips img').count(),0);assert.ok((await page.locator('.target-chips').allTextContents()).some(text=>text.includes(hostile)));
+  await page.getByRole('button',{name:'Display & buttons',exact:true}).click();
+  assert.equal(await page.locator('.lcd-columns > div').count(),5);
+  await page.locator('#display-labels input').first().fill('Desk');
+  assert.equal(await page.locator('.lcd-columns > div > span').first().textContent(),'Desk');
+  await page.locator('#preview-slider').fill('83');
+  await page.locator('.lcd-detail').filter({hasText:'83%'}).waitFor();
+  await page.locator('#display-view').selectOption('status');
+  await page.locator('.lcd-status').waitFor();
+  await page.locator('#display-flip').check();
+  assert.equal(await page.locator('.lcd.flipped').count(),1);
+  await page.locator('#display-focus').selectOption('3');
+  await page.getByLabel('Button 1',{exact:true}).selectOption('mute_target');
+  await page.getByLabel('Audio target',{exact:true}).fill('mic');
+  await page.getByLabel('Button 2',{exact:true}).selectOption('open_app');
+  await page.getByRole('button',{name:'Browse for button 2 executable'}).click();
+  await page.waitForFunction(()=>document.querySelector('.button-assignment:nth-child(2) input').value==='C:/Tools/player.exe');
+  await page.getByLabel('Button 3',{exact:true}).selectOption('open_url');
+  await page.getByLabel('URL',{exact:true}).fill('https://example.com/');
+  await page.getByLabel('Button 4',{exact:true}).selectOption('next_screen');
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();
+  await page.getByText('Settings applied',{exact:true}).waitFor();
+  const customized=(await page.evaluate(()=>window.fixture.saved)).settings;
+  assert.deepEqual(customized.display,{view:'status',flip:true,focus_seconds:3,labels:['Desk','','','','']});
+  assert.deepEqual(customized.buttons.map(({kind,value})=>[kind,value]),[
+   ['mute_target','mic'],['open_app','C:/Tools/player.exe'],['open_url','https://example.com/'],['next_screen','']
+  ]);
+  await page.getByRole('button',{name:'Mixer',exact:true}).click();await page.getByRole('button',{name:'Add target to slider 2',exact:true}).click();const hostile='<img src=x onerror=alert(1)>';await page.getByRole('textbox',{name:'Search targets',exact:true}).fill(hostile);await page.locator('#add-manual').click();assert.equal(await page.locator('.target-chips img').count(),0);assert.ok((await page.locator('.target-chips').allTextContents()).some(text=>text.includes(hostile)));
   await page.evaluate(()=>window.fixture.conflict=true);await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByRole('alert').filter({hasText:'settings changed outside this window'}).waitFor();assert.equal(await page.getByRole('button',{name:'Save changes',exact:true}).isEnabled(),true);
   // Revert discards a pending edit and preserves the saved configuration.
   await page.getByRole('button',{name:'Revert',exact:true}).click();await page.getByRole('button',{name:'Discard changes',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#save').disabled);assert.equal(await page.locator('.target-chips').filter({hasText:hostile}).count(),0);
   for(const viewport of [{width:1180,height:850},{width:900,height:680}]){await page.setViewportSize(viewport);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);const footer=await page.locator('footer').boundingBox();assert.ok(footer.y+footer.height<=viewport.height+1,'save bar must remain visible');}
   assert.deepEqual(errors,[]);
   if(process.env.UI_SCREENSHOT_DIR){await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});await page.setViewportSize({width:1180,height:850});await page.evaluate(()=>{window.fixture.live=false;window.fixture.conflict=false;});await page.waitForFunction(()=>document.querySelector('#engine-state').textContent==='Mixer offline');await page.waitForFunction(()=>Array.from(document.querySelectorAll('.meter-fill')).every(el=>parseFloat(getComputedStyle(el).width)<0.1));await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-dark.png')});await page.getByRole('button',{name:'Light mode',exact:true}).click();await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-light.png')});}
-  console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, device settings, safe text rendering, conflicts, revert and responsive layout.');
+  console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, display preview, button assignments, device settings, safe text rendering, conflicts, revert and responsive layout.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

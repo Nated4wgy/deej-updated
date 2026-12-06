@@ -33,6 +33,8 @@ type s3Feedback struct {
 	volumes [s3Sliders]byte
 	labels  [s3Sliders]string
 	muted   byte
+	flags   byte
+	focus   byte
 }
 
 func emptyS3Feedback() s3Feedback {
@@ -68,6 +70,7 @@ func (f s3Feedback) report(token uint32) [s3ReportSize]byte {
 	binary.LittleEndian.PutUint32(out[2:6], token)
 	copy(out[6:11], f.volumes[:])
 	out[11] = f.muted
+	out[62], out[63] = f.flags, f.focus
 	for i, label := range f.labels {
 		start := 12 + i*10
 		for _, r := range label {
@@ -91,9 +94,16 @@ type s3Connection interface {
 }
 
 func (s *SerialIO) isS3Connected() bool {
+	return s.currentS3Token() != 0
+}
+
+func (s *SerialIO) currentS3Token() uint32 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.suspended.Load() && s.status.Connected && s.status.DeviceID != ""
+	if s.suspended.Load() || !s.status.Connected {
+		return 0
+	}
+	return s.status.s3Token
 }
 
 func (s *SerialIO) runS3(cfg Settings) error {
@@ -149,6 +159,9 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 		if !last.IsZero() && s.deej.sessions != nil {
 			feedback = s.deej.sessions.s3DisplayFeedback(connectedAt)
 		}
+		if feedback.flags == 0 {
+			feedback.flags = cfg.Display.reportFlags(cfg.Display.initialView())
+		}
 		if now.Sub(lastHeartbeat) >= s3Heartbeat || feedback != previousFeedback {
 			report := feedback.report(token)
 			if err := p.write(report[:]); err != nil {
@@ -190,7 +203,7 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 		}
 		s.mu.Lock()
 		s.status = SerialStatus{Connected: true, Port: "Deej S3", Positions: positions, LastFrame: last,
-			DeviceID: strings.TrimPrefix(id, "DEEJ-"), Buttons: input.held}
+			DeviceID: strings.TrimPrefix(id, "DEEJ-"), Buttons: input.held, s3Token: token}
 		s.mu.Unlock()
 		for i, value := range positions {
 			if first || util.SignificantlyDifferent(lastPositions[i], value, cfg.NoiseReductionLevel) {
@@ -198,16 +211,18 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 				s.pending.publish(SliderMoveEvent{SliderID: i, PercentValue: value, ReceivedAt: last, Snapshot: first})
 			}
 		}
-		var pressed byte
 		if !first {
 			for i, count := range input.presses {
-				if (count-previous.presses[i])%2 != 0 {
-					pressed |= 1 << i
+				presses := count - previous.presses[i]
+				// Outputs are deliberate actions; discard implausible counter jumps.
+				if presses <= 4 {
+					for n := byte(0); n < presses; n++ {
+						s.pending.publishButton(buttonPress{id: i, token: token, received: last})
+					}
 				}
 			}
 		}
 		previous = input
-		s.pending.publishButtons(pressed)
 		if first && s.deej.sessions != nil {
 			s.deej.sessions.refreshSessions(true)
 		}

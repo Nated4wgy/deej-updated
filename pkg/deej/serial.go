@@ -26,7 +26,7 @@ type latestSliders struct {
 	mu      sync.Mutex
 	values  map[int]SliderMoveEvent
 	notify  chan struct{}
-	buttons byte
+	buttons []buttonPress
 }
 
 func newLatestSliders() *latestSliders {
@@ -41,12 +41,20 @@ func (q *latestSliders) publish(e SliderMoveEvent) {
 	default:
 	}
 }
-func (q *latestSliders) publishButtons(pressed byte) {
-	if pressed == 0 {
-		return
-	}
+
+const maxPendingButtons = 16
+
+type buttonPress struct {
+	id       int
+	token    uint32
+	received time.Time
+}
+
+func (q *latestSliders) publishButton(press buttonPress) {
 	q.mu.Lock()
-	q.buttons ^= pressed
+	if len(q.buttons) < maxPendingButtons {
+		q.buttons = append(q.buttons, press)
+	}
 	q.mu.Unlock()
 	select {
 	case q.notify <- struct{}{}:
@@ -54,11 +62,11 @@ func (q *latestSliders) publishButtons(pressed byte) {
 	}
 }
 
-func (q *latestSliders) takeButtons() byte {
+func (q *latestSliders) takeButtons() []buttonPress {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	pressed := q.buttons
-	q.buttons = 0
+	q.buttons = nil
 	return pressed
 }
 
@@ -66,7 +74,7 @@ func (q *latestSliders) discard() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	clear(q.values)
-	q.buttons = 0
+	q.buttons = nil
 }
 
 func (q *latestSliders) take() []SliderMoveEvent {
@@ -90,6 +98,7 @@ type SerialStatus struct {
 	LastFrame time.Time `json:"last_frame"`
 	DeviceID  string    `json:"device_id,omitempty"`
 	Buttons   byte      `json:"buttons,omitempty"`
+	s3Token   uint32
 }
 type SerialIO struct {
 	deej    *Deej

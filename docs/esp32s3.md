@@ -26,16 +26,38 @@ This build is for the Hailege ESP32-S3 DevKitC-style board (listed as N16R8), fi
 - Disconnect USB before wiring. Share ground across the board, sliders, display and buttons. Disconnect the sliders from the old Arduino and its 5 V rail. For each passive fader, connect the wiper to its GPIO and the two ends to 3V3 and GND. Swap the two outer wires if one slider operates backwards, or use Invert sliders in Deej if all five need reversing.
 - The buttons use internal pull-ups. On a four-leg tactile switch, use one contact from each electrically separate side. Use a continuity meter if the pin pairs are unclear.
 - If the display documents BL/BLK as an active-high logic input or a 3.3 V backlight supply with on-module current limiting, connect it to 3V3. If it exposes the raw LED or the rating is unclear, leave BL disconnected until the module pinout is confirmed. Avoid driving a raw backlight from a GPIO. The controller can be tested with the entire display disconnected.
-- Display SDA is SPI data on this module. No MISO wire is needed. The firmware initializes the display in portrait at 172 × 320. Use a simple test pattern if the delivered panel shows clipping or reversed colours. Screen offsets and inversion depend on the module.
+- Display SDA is SPI data on this module. No MISO wire is needed. The firmware initializes the panel at its native 172 × 320 and draws a 320 × 172 landscape interface. Use **Display & buttons → Flip screen 180°** if the panel is mounted the other way. Screen offsets and inversion depend on the module.
 - GPIO19 and GPIO20 remain reserved for native USB. Refer to the [Espressif DevKitC-1 pin table](https://documentation.espressif.com/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html) when matching the board labels.
 
 ## Build and upload
 
 Firmware source is in `arduino/deej-s3`. Run `scripts/build_firmware.ps1 -InstallDependencies` with Arduino CLI on PATH for the first build. It pins ESP32 Arduino core 3.3.5, Adafruit BusIO 1.17.4, GFX 1.12.4 and ST7735/ST7789 1.11.0. It compiles only, with output in `bin/esp32s3`.
 
-For an Arduino IDE upload, open `deej-s3.ino` and select **ESP32S3 Dev Module**, **16 MB flash** for the N16R8, and **PSRAM disabled**. Use **USB-OTG (TinyUSB)**, with **USB CDC On Boot**, **USB MSC On Boot** and **USB DFU On Boot** all disabled. Upload over the **USB-to-UART** connector with the board's COM port selected. If it needs manual download mode, hold BOOT, tap RESET, then release BOOT. For normal use move the data cable to the **native USB** connector. Confirm connector markings on this clone before using them.
+For a board already using the XMC recovery bootloader, follow the [application-only update](#updating-a-board-with-the-xmc-recovery-bootloader) below.
+
+For a stock-loader Arduino IDE upload, open `deej-s3.ino` and select **ESP32S3 Dev Module**, **16 MB flash** for the N16R8, and **PSRAM disabled**. Use **USB-OTG (TinyUSB)**, with **USB CDC On Boot**, **USB MSC On Boot** and **USB DFU On Boot** all disabled. Upload over the **USB-to-UART** connector with the board's COM port selected. If it needs manual download mode, hold BOOT, tap RESET, then release BOOT. For normal use move the data cable to the **native USB** connector. Confirm connector markings on this clone before using them.
 
 Run the matching `deej.exe`. In **Device → Controller**, choose **Deej S3 (USB)** and save. Windows should discover the controller without a COM port. A single controller is supported for bring-up. The running mixer keeps its USB serial identity when reconnecting. Restart Deej if intentionally swapping to another S3.
+
+## Display and buttons
+
+Open **Display & buttons** in the Windows app. Set the default screen, optional custom labels (up to 10 characters), and the time to show slider detail after moving a slider or pressing its assigned mute button. Move **Try slider** in the preview to see that behaviour without changing audio.
+
+- **Mixer** shows all five channels. **VOL** means Windows reported a common level for the mapped targets. **INPUT** means the screen is showing the physical position instead. A muted channel is marked **MUTE**.
+- **Slider detail** shows a large reading for the last slider moved or muted using a button. During a movement popup, the reading follows the physical slider immediately.
+- **Connection status** shows whether the mixer is online and which buttons are held.
+
+Each of the four buttons can mute a mapped slider or an individual target, open an executable, open an HTTP or HTTPS URL, send the Windows Play/Pause key, or cycle through the three screens. Next screen changes the current view. The default screen is read from settings when the Windows mixer starts.
+
+## Updating a board with the XMC recovery bootloader
+
+Use the USB-to-UART connector and write only the application image. Substitute the actual COM port and file path.
+
+```powershell
+esptool --chip esp32s3 --port COM9 write-flash 0x10000 deej-s3.ino.bin
+```
+
+This keeps the installed XMC bootloader and partition table. The merged image includes a stock bootloader and is for a stock-loader install.
 
 ## Boot loop before USB connects
 
@@ -43,8 +65,8 @@ If the serial log repeats `XMC flash startup fail`, check the flash ID with espt
 
 ## Bench checks
 
-1. Confirm **Connected** in Windows and on the display. Move sliders one at a time and check direction, full travel and jitter. The displayed **Input** is the physical position, before Windows inversion. **PC** is the reported Windows audio level, or **--** if the channel has no active target or the targets disagree.
-2. Assign audio targets to sliders 1–4 and press the corresponding buttons. Each toggles mute for the active targets of that slider. For a group, it mutes all unless all are already muted. A foreground mapping uses the last target selected by moving that slider. The fifth slider has no mute button. Pressed buttons also light their B1–B4 labels on the screen.
+1. Confirm **Connected** in Windows and on the display. Move sliders one at a time and check direction, full travel and jitter. Check all five columns, rotate the view with the flip setting, and verify that moving a slider shows detail and then returns to the default screen.
+2. Try each button assignment. Slider mute mutes a whole group unless all targets are already muted. A foreground slider controls the app selected on its last movement. Confirm two quick presses are handled separately and that holding through a disconnect triggers no action on reconnect.
 3. Close Settings and put the PC to sleep. After wake, check that the controller and audio recover without a restart. Repeat with a long sleep, unplug/replug, and board reset. Check that holding a button through a reconnect does not cause a new toggle and that reconnection does not change the foreground app's volume until you move its slider.
 4. Repeat across the usual USB ports and headset changes. Record wake-to-connected time and first successful volume change. The app logs connection transitions and displays the controller ID and held buttons under Diagnostics.
 
@@ -55,6 +77,6 @@ Vendor HID application collection usage page `0xFF48`, usage `0x44`. Windows han
 | Direction | ID | Remaining fields |
 | --- | --- | --- |
 | S3 → Windows | 1 | Bytes 6–9 sequence, 10–19 five unsigned slider readings (0–1000), 20–23 four wrapping press counters, 24 held button mask |
-| Windows → S3 | 2 | Bytes 6–10 five Windows volume percentages (255 if unavailable), 11 mute mask, 12–61 five 10-byte labels |
+| Windows → S3 | 2 | Bytes 6–10 five Windows volume percentages (255 if unavailable), 11 mute mask, 12–61 five 10-byte labels, 62 display settings, 63 focus command |
 
-Unused bytes are zero. Both sides send a heartbeat every 250 ms and expire a silent peer after 1.5 seconds. The initial input report establishes a fresh slider snapshot and button count baseline. The board stops sending if the host goes silent and waits for fresh feedback. It keeps scanning the controls and never resets solely because Windows is asleep.
+Byte 62 uses bit 7 to indicate display settings, bits 0–1 for page (0 Mixer, 1 Detail, 2 Status), bit 2 for flip, and bits 3–5 for focus duration in seconds. Byte 63 uses bits 0–2 for the focus slider (1–5, 0 dismiss) and bits 3–7 as a changing command counter. A new USB session baselines the focus command. Older firmware ignores those bytes and a zero byte 62 gives newer firmware its landscape defaults. Other reserved bytes are zero. Both sides send a heartbeat every 250 ms and expire a silent peer after 1.5 seconds. The initial input report establishes a fresh slider snapshot and button count baseline. The board stops sending if the host goes silent and waits for fresh feedback. It keeps scanning the controls and never resets solely because Windows is asleep.

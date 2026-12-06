@@ -1,7 +1,7 @@
 name: Windows build and recovery release
 on:
   push:
-    branches: [master, 'codex/responsive-audio-settings', 'codex/esp32s3-controller']
+    branches: [master, 'codex/responsive-audio-settings', 'codex/esp32s3-controller', 'codex/s3-display-controls']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
