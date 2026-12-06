@@ -53,11 +53,14 @@ func Show(filename, executable, version string) (resultErr error) {
 	defer mw.Dispose()
 	mw.SetLayout(walk.NewVBoxLayout())
 	mw.SetTitle("Deej")
-	mw.SetSize(walk.Size{Width: 1040, Height: 760})
-	mw.SetMinMaxSize(walk.Size{Width: 750, Height: 560}, walk.Size{})
-	if icon, err := walk.NewIconFromResourceId(1); err == nil {
-		mw.SetIcon(icon)
+	mw.SetSize(walk.Size{Width: 1180, Height: 850})
+	mw.SetMinMaxSize(walk.Size{Width: 880, Height: 650}, walk.Size{})
+	// Use the executable's first icon group. Resource ID 1 is the manifest.
+	if icon, err := walk.NewIconExtractedFromFileWithSize(executable, 0, 16); err == nil {
 		defer icon.Dispose()
+		if err := mw.SetIcon(icon); err != nil {
+			return fmt.Errorf("set Deej window icon: %w", err)
+		}
 	}
 	browser := edge.NewChromium()
 	browser.DataPath = filepath.Join(filepath.Dir(filename), "logs", "interface")

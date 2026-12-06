@@ -54,7 +54,11 @@ async function load(){const state=await native('initial');model=state.settings;m
 
 const defaultTheme = {accent:'#ffbf00', background:'#101018', text:'#efebef', muted:'#ff5958'};
 function updateThemeInputs() {
- for (const key of Object.keys(defaultTheme)) $('display-'+key).value = model.display.theme[key];
+ for (const key of Object.keys(defaultTheme)) {
+  const value = model.display.theme[key];
+  $('display-'+key).value = value;
+  $('hex-'+key).textContent = value.toUpperCase();
+ }
 }
 function updateS3Status(serial = {}) {
  if (model.controller !== 'esp32s3') {
@@ -71,6 +75,7 @@ function updateS3Status(serial = {}) {
 for (const key of Object.keys(defaultTheme)) {
  $('display-'+key).addEventListener('input', event => {
   model.display.theme[key] = event.target.value;
+  $('hex-'+key).textContent = event.target.value.toUpperCase();
   renderPreview();
   markDirty();
  });

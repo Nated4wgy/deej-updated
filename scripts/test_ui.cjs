@@ -47,6 +47,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.locator('#display-accent').fill('#3456ef');
   await page.locator('#display-muted').fill('#75204f');
   assert.equal(await page.locator('#lcd').evaluate(el=>el.style.getPropertyValue('--lcd-accent')),'#3456ef');
+  assert.equal(await page.locator('#hex-accent').textContent(),'#3456EF');
   await page.locator('#display-idle').selectOption('120');
   await page.getByLabel('Button 1',{exact:true}).selectOption('mute_target');
   await page.getByLabel('Audio target',{exact:true}).fill('mic');
@@ -70,7 +71,14 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.evaluate(()=>window.fixture.conflict=true);await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByRole('alert').filter({hasText:'settings changed outside this window'}).waitFor();assert.equal(await page.getByRole('button',{name:'Save changes',exact:true}).isEnabled(),true);
   // Revert discards a pending edit and preserves the saved configuration.
   await page.getByRole('button',{name:'Revert',exact:true}).click();await page.getByRole('button',{name:'Discard changes',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#save').disabled);assert.equal(await page.locator('.target-chips').filter({hasText:hostile}).count(),0);
-  for(const viewport of [{width:1180,height:850},{width:750,height:560}]){await page.setViewportSize(viewport);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);const footer=await page.locator('footer').boundingBox();assert.ok(footer.y+footer.height<=viewport.height+1,'save bar must remain visible');}
+  for(const viewport of [{width:1180,height:850},{width:880,height:650}]){await page.setViewportSize(viewport);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);const footer=await page.locator('footer').boundingBox();assert.ok(footer.y+footer.height<=viewport.height+1,'save bar must remain visible');}
+  const layout=await page.evaluate(()=>{
+   const nav=document.querySelector('nav').getBoundingClientRect();
+   const page=document.querySelector('main').getBoundingClientRect();
+   const items=[...document.querySelectorAll('nav button')].map(el=>el.getBoundingClientRect());
+   return nav.right<page.left && items.every((item,i)=>!i||item.top>=items[i-1].bottom);
+  });
+  assert.equal(layout,true,'main navigation must be a left-hand vertical sidebar');
   assert.deepEqual(errors,[]);
   if(process.env.UI_SCREENSHOT_DIR){await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});await page.setViewportSize({width:1180,height:850});await page.evaluate(()=>{window.fixture.live=false;window.fixture.conflict=false;});await page.waitForFunction(()=>document.querySelector('#engine-state').textContent==='Mixer offline');await page.waitForFunction(()=>Array.from(document.querySelectorAll('.meter-fill')).every(el=>parseFloat(getComputedStyle(el).width)<0.1));await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-dark.png')});await page.getByRole('button',{name:'Light mode',exact:true}).click();await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-light.png')});}
   console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, panel colours, screensaver settings, display preview, button assignments, device settings, safe text rendering, conflicts, revert and responsive layout.');
