@@ -22,9 +22,24 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Select build version
+        id: version
+        shell: pwsh
+        run: |
+          $tag = "dev-$env:GITHUB_SHA"
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+          } elseif ($env:GITHUB_REF_NAME -eq 'master') {
+            $version = (Get-Content VERSION -Raw).Trim()
+            if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'VERSION must be MAJOR.MINOR.PATCH' }
+            $tag = "v$version"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
       - name: Build and verify portable bundle
         shell: pwsh
-        run: ./scripts/build_windows.ps1 -Version ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
+        env:
+          DEEJ_BUILD_VERSION: ${{ steps.version.outputs.tag }}
+        run: ./scripts/build_windows.ps1 -Version $env:DEEJ_BUILD_VERSION
       - name: Dashboard regression checks
         shell: pwsh
         run: |
@@ -68,16 +83,14 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           COMMIT: ${{ github.sha }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          $tag = "dev-$env:COMMIT"
-          $releaseArgs = @("--prerelease", "--title", "Development build $env:COMMIT")
+          $tag = $env:RELEASE_TAG
+          $notes = "Windows build, source identity and SHA-256 checksums."
+          $releaseArgs = @("--prerelease", "--title", "Development build $env:COMMIT", "--notes", $notes)
           if ($env:REF_TYPE -eq 'tag') {
-            $tag = $env:REF_NAME
-            $releaseArgs = @("--title", $tag)
+            $releaseArgs = @("--title", $tag, "--notes", $notes)
           } elseif ($env:REF_NAME -eq 'master') {
-            $version = (Get-Content VERSION -Raw).Trim()
-            if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'VERSION must be MAJOR.MINOR.PATCH' }
-            $tag = "v$version"
             $releaseArgs = @("--title", "deej for Windows 11 $tag", "--notes-file", "RELEASE_NOTES.md", "--latest")
           }
           # Preserve stable artifacts. Later master builds must not replace them.
@@ -89,6 +102,6 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag deej-windows-amd64.zip deej-esp32s3.zip --clobber
           } else {
-            gh release create $tag deej-windows-amd64.zip deej-esp32s3.zip --target $env:COMMIT --notes "Windows build, source identity and SHA-256 checksums." @releaseArgs
+            gh release create $tag deej-windows-amd64.zip deej-esp32s3.zip --target $env:COMMIT @releaseArgs
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }

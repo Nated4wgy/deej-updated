@@ -1,7 +1,6 @@
 <p align="center"><img src="assets/logo.svg" alt="deej" width="96"></p>
 <h1 align="center">deej for Windows 11</h1>
-<p align="center"><strong>Physical sliders. Instant Windows audio control. One modern app.</strong></p>
-<p align="center">A modern Windows 11 edition of <a href="https://github.com/omriharel/deej">Omri Harel's original deej</a>, featuring a responsive audio engine, built-in settings dashboard and automatic USB reconnect after sleep.</p>
+<p align="center">A Windows 11 edition of <a href="https://github.com/omriharel/deej">Omri Harel's deej</a> with built-in settings and support for Arduino serial and ESP32-S3 USB controllers.</p>
 <p align="center"><a href="https://github.com/Nated4wgy/deej-updated/releases/latest"><strong>Download for Windows</strong></a> &nbsp;·&nbsp; <a href="#get-started">Get started</a> &nbsp;·&nbsp; <a href="#build-from-source">Build from source</a> &nbsp;·&nbsp; <a href="docs/windows11-sleep-wake.md">Sleep/wake recovery</a></p>
 
 ![Preview illustration of the unified deej dashboard](assets/dashboard-preview.svg)
@@ -29,9 +28,11 @@ Turn inexpensive Arduino sliders or knobs into independent controls for Windows 
 
 1. **Download** the latest Windows ZIP from [GitHub Releases](https://github.com/Nated4wgy/deej-updated/releases/latest).
 2. **Extract** it to a writable folder, such as `Documents\deej`. Do not install under `Program Files` unless you separately configure a writable settings location.
-3. **Connect** your Arduino/compatible slider controller by USB. Upload compatible deej firmware if you haven't already; an example sketch lives in [arduino/deej-5-sliders-vanilla](arduino/deej-5-sliders-vanilla).
-4. **Run `deej.exe`**. The mixer starts in the system tray and opens the Settings dashboard.
-5. **Select the COM port and firmware baud rate**, then map each slider to a Windows audio target. Save and move a slider to test it.
+3. **Connect** your controller by USB. Follow the [ESP32-S3 wiring and firmware guide](docs/esp32s3.md) or use the [classic Arduino sketch](arduino/deej-5-sliders-vanilla).
+4. **Run `deej.exe`**. The mixer starts in the system tray and opens Settings.
+5. **Choose a controller** in Device settings. Select **Deej S3 (USB)** for the S3 and **Serial (COM port)** for a classic controller. For serial, enter the COM port and firmware baud rate. Map your sliders to audio targets and save.
+
+For the ESP32-S3, **Display & buttons** configures the landscape panel, screensaver and four hardware buttons. The [V6 enclosure source and print guide](hardware/enclosure/fit-v6-usb-left/PRINT.txt) cover the left rear USB opening and editable flush labels.
 
 The dashboard uses Microsoft's **WebView2 Runtime**, normally present on Windows 11. If it is missing, install the [Evergreen WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). The mixer still runs independently in background mode.
 
@@ -87,7 +88,7 @@ Closing the dashboard **does not close the mixer**. Reopen Settings from the tra
 
 ## Build from source
 
-**Windows amd64** is the packaged release target. Install Go (the exact version configured in [Windows CI](.github/workflows/windows.yml)) and Git. Production builds use pure Go and do not require GCC. Node 22+ is only needed for dashboard tests.
+**Windows amd64** is the packaged release target. Install Go (the exact version configured in [Windows CI](.github/workflows/windows.yml)) and Git. Production builds use pure Go and do not require GCC. Node.js 22 and npm bundle the settings interface.
 
 ```powershell
 git clone https://github.com/Nated4wgy/deej-updated.git
@@ -110,7 +111,8 @@ Windows builds, dashboard tests and race detection run on [GitHub Actions](https
 
 - [Building a controller and original deej documentation](https://github.com/omriharel/deej)
 - [Unified Windows application architecture](docs/unified-app.md)
-- [Sleep/wake and serial troubleshooting](docs/windows11-sleep-wake.md)
+- [ESP32-S3 wiring, firmware and USB recovery](docs/esp32s3.md)
+- [Classic serial sleep/wake troubleshooting](docs/windows11-sleep-wake.md)
 - [Validation and testing](docs/validation.md)
 - [Change history](CHANGELOG.md)
 - [Community hardware examples](community.md)
