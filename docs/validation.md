@@ -7,6 +7,7 @@ Automated regression coverage includes scalar/list config compatibility; invalid
 ## ESP32-S3 validation for v1.1.0
 
 - On one Windows 11 bench setup, the S3 recovered through repeated sleep and wake, USB replugging across different ports and controller resets. The user observed no unintended volume or mute changes. A button held through reset kept its mute state when released and worked normally on the next press.
+- On 7 December 2026, the user reported that the Windows 11 PC woke after sleeping overnight. The ESP32-S3 resumed normally and continued working.
 - The user verified slider input, working buttons and a working display. The panel turned when the saved 180° flip was applied.
 - Automated tests cover output action configuration, switching in both directions, disconnected outputs and rollback after a partial failure. Windows device enumeration was checked on the bench PC. Switching audio with the physical button still needs a bench check.
 - The bolder lettering and lid exported as watertight parts with matching faces. Bambu Studio opened the 3MF as one lid with two parts. The rear opening position was verified in the updated base and fit-test meshes. Cable fit in the revised print still needs a bench check.
