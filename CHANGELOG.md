@@ -2,13 +2,43 @@
 
 Notable user-facing changes to the Windows 11 edition of deej.
 
+## [1.1.1] - 2026-12-08
+
+### Enclosure
+
+- Published the accepted V6 model with smaller Barlow Semi Condensed Bold lettering, shared baselines and width limits for long labels. The lettering sits flush in a 0.6 mm inlay.
+- Included the OpenSCAD source, font licence, lid preview and export instructions in a dedicated enclosure source ZIP.
+- Documented the left rear USB-C opening, the separate lid and lettering exports, and the small label and rear USB fit tests.
+
+### Documentation and validation
+
+- Added the hardware parts list and full ESP32-S3 wiring table to the README, with separate guidance for native USB operation and UART flashing.
+- Documented the display and button settings, classic serial support, and version-specific recovery steps.
+- Recorded the successful 7 December overnight sleep/wake test and the two-colour slice of the final lid with the A1 0.4 mm nozzle preset.
+- Updated the roadmap for the larger panel, Windows Settings and fader calibration.
+
+The Windows mixer and firmware sources match v1.1.0.
+
 ## [1.1.0] - 2026-12-06
 
-- Added the Deej S3 USB controller with five sliders, four assignable buttons and automatic reconnection after Windows sleep, USB changes and controller resets.
-- Added landscape display pages, flip, editable labels, colours, temporary slider detail and an adjustable GIF screensaver timer.
-- Added button actions for mute, launching apps and URLs, media play/pause, changing display pages and switching between two Windows playback devices.
-- Added XMC ESP32-S3 bootloader recovery for the supported flash chip and application-only update instructions.
-- Added V6 enclosure source with editable bold flush labels and a left rear USB opening. Classic COM-port controllers remain supported.
+### ESP32-S3 support and recovery
+
+- Added native USB HID firmware for five sliders and four momentary buttons on the ESP32-S3, alongside support for classic Arduino serial controllers.
+- Added discovery by USB identity, heartbeat and timeout recovery, reconnect snapshots and exclusive USB access. Buttons held across a reset are baselined when the link returns.
+- Added a chip-specific XMC flash bootloader recovery build and an application-only firmware update path for boards using it.
+
+### Display and Windows Settings
+
+- Added landscape support for the 172 × 320 ST7789 panel and a 180° flip control.
+- Added Mixer, Slider detail, Connection status, Shortcuts and Microphone pages, plus editable channel labels and temporary large slider readings.
+- Added configurable panel colours, a built-in GIF screensaver with an idle timer, and live countdown feedback in Settings.
+- Restored the sidebar layout with the refreshed settings controls and corrected the Windows window and taskbar icon.
+- Added configurable button actions for slider or target mute, executable and URL launch, Play/Pause, page cycling and toggling between two Windows playback devices.
+
+### Enclosure and builds
+
+- Added the V6 case revisions with display clearance, adjustable label geometry and the left rear USB opening.
+- Added separate Windows and S3 firmware release ZIPs and checksums. GitHub Actions builds the firmware and runs Windows, dashboard and race checks.
 
 ## [1.0.0] - 2026-11-21
 

@@ -1,22 +1,21 @@
-# deej for Windows 11 v1.1.0
+# Deej for Windows 11 v1.1.1
 
-## ESP32-S3 controller
+This release packages the tested Windows mixer and ESP32-S3 firmware with the final V6 enclosure source, hardware parts list and wiring table. The V6 lid has smaller, aligned Barlow lettering with a flush two-colour inlay. The rear USB cutout lines up with the left connector when viewed from outside the case.
 
-- Five sliders and four assignable buttons over native USB, with automatic reconnect after Windows sleep, USB replugging and controller resets.
-- Landscape display with five views, custom colours and labels, 180° rotation, slider detail and a GIF screensaver with an adjustable idle timer.
-- Button actions for mute, launching an app or website, Play/Pause, the next display page and switching between two Windows playback devices.
-- Editable V6 enclosure with bolder flush lettering and a USB opening for the left connector as viewed from the rear.
+## Downloads
 
-## Install or upgrade
+| File | Contents |
+| --- | --- |
+| `deej-windows-amd64.zip` | Portable `deej.exe`, starter configuration and checksums. |
+| `deej-esp32s3.zip` | S3 firmware images, wiring and flashing guide, and checksums. |
+| `deej-enclosure-v6-source.zip` | OpenSCAD source, bundled Barlow font, preview and instructions for the lid, base and fit tests. |
 
-1. Extract `deej-windows-amd64.zip` into a writable folder and copy your existing `config.yaml` beside `deej.exe`.
-2. Close the previous Deej mixer and run the new `deej.exe`. Use **Deej S3 (USB)** in Device settings for the ESP32-S3. Classic serial controllers use their existing COM port and baud rate.
-3. Use `deej-esp32s3.zip` when setting up or updating the S3. On boards with the XMC recovery bootloader, flash the application image at `0x10000`. Follow the instructions in the firmware guide for your board.
+## Upgrading
 
-The dashboard uses Microsoft Edge WebView2 Runtime, normally included with Windows 11.
+Extract the Windows ZIP into a writable folder and copy your existing `config.yaml` beside `deej.exe`. Close the previous mixer before starting the new one. The firmware source matches v1.1.0, so an S3 already running that firmware can keep it. For a board using the XMC recovery bootloader, follow the application-only update instructions if you need to flash it.
 
-## Validation
+## Verified
 
-The Windows build, Go tests and vet, dashboard checks, race tests and ESP32-S3 firmware build run in GitHub Actions. The S3 recovered through repeated sleep/wake, USB port changes and resets on the bench setup without unintended volume or mute changes. Output switching has automated coverage and Windows device discovery was verified. The physical output-switch button and cable fit in the revised base remain bench checks.
+The tested S3 recovered through repeat sleep and wake, USB replugging across ports and controller resets. The 7 December overnight sleep test also passed and the device kept working afterwards. The final editable lid project sliced in two colours using the Bambu Lab A1 0.4 mm preset. The physical output-switch action still has a separate bench check.
 
-[ESP32-S3 wiring and firmware guide](https://github.com/Nated4wgy/deej-updated/blob/master/docs/esp32s3.md) · [V6 enclosure source](https://github.com/Nated4wgy/deej-updated/tree/master/hardware/enclosure/fit-v6-usb-left) · [Validation details](https://github.com/Nated4wgy/deej-updated/blob/master/docs/validation.md)
+[Hardware and wiring](https://github.com/Nated4wgy/deej-updated/blob/v1.1.1/README.md#esp32-s3-hardware) · [Full changelog](https://github.com/Nated4wgy/deej-updated/blob/v1.1.1/CHANGELOG.md) · [Roadmap](https://github.com/Nated4wgy/deej-updated/blob/v1.1.1/docs/roadmap.md)

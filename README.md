@@ -1,122 +1,96 @@
-<p align="center"><img src="assets/logo.svg" alt="deej" width="96"></p>
-<h1 align="center">deej for Windows 11</h1>
-<p align="center">A Windows 11 edition of <a href="https://github.com/omriharel/deej">Omri Harel's deej</a> with built-in settings and support for Arduino serial and ESP32-S3 USB controllers.</p>
-<p align="center"><a href="https://github.com/Nated4wgy/deej-updated/releases/latest"><strong>Download for Windows</strong></a> &nbsp;·&nbsp; <a href="#get-started">Get started</a> &nbsp;·&nbsp; <a href="#build-from-source">Build from source</a> &nbsp;·&nbsp; <a href="docs/windows11-sleep-wake.md">Sleep/wake recovery</a></p>
+<p align="center"><img src="assets/logo.svg" alt="deej logo" width="86"></p>
 
-![Preview illustration of the unified deej dashboard](assets/dashboard-preview.svg)
+# Deej for Windows 11
 
-<sub>Dashboard illustration based on the current interface. Positions and app assignments are examples, not a live screenshot.</sub>
+Deej lets you control Windows audio with physical sliders. The portable Windows app includes the tray mixer and Settings in one `deej.exe`. It supports the five-slider ESP32-S3 controller below and classic Arduino serial controllers. [Based on Omri Harel's Deej](https://github.com/omriharel/deej).
 
-## Why deej?
-
-Turn inexpensive Arduino sliders or knobs into independent controls for Windows applications and audio sessions. Keep your music, voice chat and games at the right levels without tabbing out.
-
-| | |
-|---|---|
-| 🎚️ **Live physical mixing** | Control the master mix, microphone, Windows sounds or individual app processes; supports up to 32 sliders. |
-| 🖥️ **Built-in dashboard** | View live slider positions, select running applications and devices, change preferences and inspect diagnostics. |
-| ⚡ **Responsive audio** | Latest slider values win; the audio worker runs independently from the settings interface. |
-| 🔄 **Windows 11 recovery** | Reconnects after wake, retries unavailable COM ports and detects stalled serial streams. |
-| 💾 **Safer settings** | Atomic YAML saves, backup and restore, external-edit detection and quick access to advanced config. |
-| 🟢 **Portable, single EXE** | No separate settings executable or local web server. Runs in the tray and can start with Windows. |
-
-## See it in action
-
-<table><tr><td width="50%"><img src="assets/build-3d.png" alt="Illustrated DIY physical slider controller"/><sub>DIY slider controller example from the original deej project.</sub></td><td width="50%"><img src="assets/build-shoebox.jpg" alt="DIY deej controller built from accessible materials"/><sub>Another physical controller example. Hardware is built separately and connected by USB.</sub></td></tr></table>
+[Download the latest release](https://github.com/Nated4wgy/deej-updated/releases/latest) · [Hardware and wiring](#esp32-s3-hardware) · [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md)
 
 ## Get started
 
-1. **Download** the latest Windows ZIP from [GitHub Releases](https://github.com/Nated4wgy/deej-updated/releases/latest).
-2. **Extract** it to a writable folder, such as `Documents\deej`. Do not install under `Program Files` unless you separately configure a writable settings location.
-3. **Connect** your controller by USB. Follow the [ESP32-S3 wiring and firmware guide](docs/esp32s3.md) or use the [classic Arduino sketch](arduino/deej-5-sliders-vanilla).
-4. **Run `deej.exe`**. The mixer starts in the system tray and opens Settings.
-5. **Choose a controller** in Device settings. Select **Deej S3 (USB)** for the S3 and **Serial (COM port)** for a classic controller. For serial, enter the COM port and firmware baud rate. Map your sliders to audio targets and save.
+1. Download `deej-windows-amd64.zip` and extract it to a writable folder such as `Documents\deej`. To upgrade, copy your existing `config.yaml` beside the new `deej.exe`.
+2. Close the previous mixer, plug in your controller with a USB data cable, and run `deej.exe`. The mixer runs in the Windows tray.
+3. In **Device settings**, choose **Deej S3 (USB)** for the ESP32-S3 or **Serial (COM port)** for a classic controller. Serial users also enter their COM port and firmware baud rate.
+4. Assign Windows audio targets to the sliders, select **Save changes**, and move each slider to check its direction and range.
 
-For the ESP32-S3, **Display & buttons** configures the landscape panel, screensaver and four hardware buttons. The [V6 enclosure source and print guide](hardware/enclosure/fit-v6-usb-left/PRINT.txt) cover the left rear USB opening and editable flush labels.
+Settings uses Microsoft Edge WebView2, normally included with Windows 11. The mixer can run in the background while Settings is closed. [WebView2 download](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
 
-The dashboard uses Microsoft's **WebView2 Runtime**, normally present on Windows 11. If it is missing, install the [Evergreen WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). The mixer still runs independently in background mode.
+## ESP32-S3 hardware
 
-### Choose what a slider controls
+| Quantity | Part | What to look for |
+| ---: | --- | --- |
+| 1 | ESP32-S3 development board | The tested build uses a Hailege DevKitC-style board sold as N16R8, with native USB and a separate USB-to-UART connector. Match the GPIO names on your board. |
+| 5 | Linear slide potentiometers | B103-style faders, 60 mm travel. The V6 source uses 71 mm mounting centres. Check your faders before printing. |
+| 4 | Momentary tactile switches | Normally open switches with caps that reach the plungers when the lid is fitted. |
+| 1 | GMT147SPI TFT display | 1.47-inch ST7789 SPI module. The panel is 172 × 320 pixels and Deej renders at 320 × 172 in landscape. |
+| 1 | USB data cable | Connect to native USB during normal use. Use USB-to-UART to flash over a COM port. |
+| 1 | Enclosure | V6 printed lid and base with the cable opening on the left when seen from outside the rear. The lid uses editable Barlow lettering with a flush 0.6 mm inlay. |
 
-| Target | Effect |
-|---|---|
-| `master` | Windows master/output volume |
-| `system` | System sounds |
-| `mic` | Microphone/input volume |
-| `deej.current` | App currently in the foreground |
-| `deej.unmapped` | Audio sessions not assigned to another slider |
-| `spotify.exe`, `discord.exe`, etc. | Individual applications |
-| Device friendly name | Audio session identified by its Windows device name |
+The pin map below follows the [Deej S3 firmware](arduino/deej-s3/deej-s3.ino). Check the [Espressif board pinout](https://documentation.espressif.com/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html) for your board layout and the [GMT147SPI pinout](https://manuals.plus/ae/1005008102726341) for the display markings.
 
-You can assign multiple applications to one slider. Applications may need to create an audio session before Windows can adjust their session volume.
+### Wiring
 
-### Configuration
+Unplug USB before wiring. Connect the board, display, every fader and every switch to a common ground. Use the S3 board's **3V3** supply for the faders. Read the GPIO number printed on the board when connecting each wire.
 
-The dashboard writes `config.yaml` alongside the executable, retaining unknown YAML keys. The old scalar and list forms both work:
+| Part | Signal or terminal | Connect to |
+| --- | --- | --- |
+| Sliders 1–5 | Wipers in order | GPIO4, GPIO5, GPIO6, GPIO7, GPIO8 |
+| Every slider | Outer terminals | 3V3 and GND |
+| TFT | VCC / VDD | 3V3 on the tested module |
+| TFT | GND | GND |
+| TFT | SCL / SCK / CLK | GPIO12 |
+| TFT | SDA / DIN / MOSI | GPIO11 |
+| TFT | CS | GPIO10 |
+| TFT | DC / A0 | GPIO13 |
+| TFT | RES / RST | GPIO14 |
+| TFT | BL / BLK | Follow the module's backlight specification |
+| Buttons 1–4 | One contact in order | GPIO15, GPIO16, GPIO17, GPIO18 |
+| Every button | Other contact | GND |
 
-```yaml
-slider_mapping:
-  0: master
-  1: [spotify.exe, firefox.exe]
-  2: discord.exe
-  3: deej.current
-com_port: COM3
-baud_rate: 9600
-invert_sliders: false
-noise_reduction: default
-```
+- The slider wiper is the moving contact. Swap its two outer connections if a single slider reads backwards. For a reversed bank, use **Invert sliders** in Settings.
+- The button inputs use internal pull-ups. On four-leg switches, use a contact from each electrically separate pair.
+- The TFT uses SDA as SPI data. When a supported module documents BL as an active-high input or a current-limited backlight supply, follow its specified connection. The firmware has no backlight GPIO assignment. Check shared GND first if the panel stays blank.
+- GPIO19 and GPIO20 carry native USB. Keep them free for the controller connection. [Wiring and first-test guide](docs/esp32s3.md).
 
-Slider indexes start at **0 in YAML** but are numbered from **1 in the interface**. Use your own Windows COM port, not necessarily COM3. A valid config is backed up to `config.yaml.bak` before being replaced. See [the detailed application guide](docs/unified-app.md) for editing, restore and process behaviour.
+### Flash and first test
 
-## Sleep/wake and USB recovery
+Download `deej-esp32s3.zip` from the release. Use the [S3 firmware guide](docs/esp32s3.md#build-and-upload) to choose the image for your board. Boards with the XMC recovery bootloader use the application image at `0x10000` over USB-to-UART. The [XMC recovery guide](hardware/esp32s3-xmc-207018/README.md) covers the affected flash chip and its boot-loop symptom.
 
-On Windows 11, deej listens for resume notifications and requests a fresh serial connection without restarting the audio engine. It also retries when a COM port isn't ready, detects a previously active controller that stops delivering valid frames and offers **Reconnect controller** from the tray.
+After flashing, connect the native USB port and select **Deej S3 (USB)** in Settings. Check the five sliders and four buttons individually, then run a sleep/wake check. The classic serial option uses the [Arduino example sketch](arduino/deej-5-sliders-vanilla) and its configured COM port and baud rate.
 
-If a USB device reappears under a **different COM port**, update the port in Settings. See [recovery details and hardware test steps](docs/windows11-sleep-wake.md).
+### Print the enclosure
 
-## Running modes
+![V6 lid showing five slider slots, four button openings and the landscape display window](hardware/enclosure/fit-v6-final/lid-preview.png)
 
-```text
-deej.exe                     Start mixer and open the dashboard
-deej.exe --background        Run quietly in the tray
-deej.exe --settings          Open Settings without starting another mixer
-deej.exe --check-config      Validate config.yaml without starting
-deej.exe --config C:\path\config.yaml
-```
+The final V6 OpenSCAD source includes the font and outputs for the lid, lettering, base, rear USB fit test and label sample. Check the board, TFT PCB, fader holes and switch heights against the model before printing a full case. [Enclosure source and print guide](hardware/enclosure/fit-v6-final/README.md).
 
-Closing the dashboard **does not close the mixer**. Reopen Settings from the tray; deej keeps mixing audio in a separate runtime role. Themes include light and dark mode.
+## Mixer, display and buttons
+
+Map a slider to master volume, the microphone, Windows sounds, one or more apps, the foreground app or unmapped audio sessions. The mixer shows live positions. Use the Diagnostics page for connection details and recent audio-apply timing.
+
+On the S3, **Display & buttons** lets you choose the Mixer, Slider detail, Connection status, Shortcuts or Microphone page. You can set colours and labels, flip the panel 180°, choose how long slider detail stays up, and set the idle timer for the built-in GIF screensaver.
+
+Each button can mute a slider or individual target, open an app or website, send Play/Pause, cycle display pages or switch between two Windows playback devices.
+
+## Settings and recovery
+
+Settings writes `config.yaml` alongside the executable. Existing scalar and list slider mappings work, and the app backs up the previous valid config in `config.yaml.bak`. [Settings and running modes](docs/unified-app.md).
+
+The S3 reconnects by its USB identity. Classic serial controllers use their configured COM port. For a classic controller that reappears under a different COM number, select its new port in Settings. [Sleep/wake guide](docs/windows11-sleep-wake.md) · [Validation and hardware test results](docs/validation.md).
 
 ## Build from source
 
-**Windows amd64** is the packaged release target. Install Go (the exact version configured in [Windows CI](.github/workflows/windows.yml)) and Git. Production builds use pure Go and do not require GCC. Node.js 22 and npm bundle the settings interface.
+Windows amd64 is the packaged target. Install Git, the Go version in [Windows CI](.github/workflows/windows.yml), and Node.js 22 with npm.
 
 ```powershell
 git clone https://github.com/Nated4wgy/deej-updated.git
 cd deej-updated
 .\scripts\build_windows.ps1
-```
-
-The script uses Node.js 22 and npm to bundle the Lit interface into the executable. It generates the Windows icon and manifest resources, verifies dependencies, runs Go tests and vet, and creates `bin\deej.exe`, a starter config, license/notice files, build identity and SHA-256 checksums. It will not overwrite an existing `bin\config.yaml`.
-
-Optional dashboard checks:
-
-```powershell
-npm ci
 npm test
 ```
 
-Windows builds, dashboard tests and race detection run on [GitHub Actions](https://github.com/Nated4wgy/deej-updated/actions). Keep a backup of your current configuration when upgrading.
+The build puts the Windows executable, starter config and checksums in `bin`. The firmware build uses Arduino CLI and pinned dependencies. [Build the ESP32-S3 firmware](docs/esp32s3.md#build-and-upload) · [Build and test runs](https://github.com/Nated4wgy/deej-updated/actions).
 
-## Learn more
+## License
 
-- [Building a controller and original deej documentation](https://github.com/omriharel/deej)
-- [Unified Windows application architecture](docs/unified-app.md)
-- [ESP32-S3 wiring, firmware and USB recovery](docs/esp32s3.md)
-- [Classic serial sleep/wake troubleshooting](docs/windows11-sleep-wake.md)
-- [Validation and testing](docs/validation.md)
-- [Change history](CHANGELOG.md)
-- [Community hardware examples](community.md)
-
-## Credits and license
-
-Based on **[deej by Omri Harel](https://github.com/omriharel/deej)**, with appreciation for the original project and community builds. This Windows 11 edition adds the unified dashboard, responsive mixing improvements, Windows serial recovery and revised branding. Distributed under the same [MIT License](LICENSE). Third-party notices are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+Deej is based on [Omri Harel's original project](https://github.com/omriharel/deej) and distributed under the [MIT License](LICENSE). The enclosure includes a [SIL Open Font License](hardware/enclosure/fit-v6-final/fonts/OFL.txt) for Barlow. Other dependencies are listed in [Third-party notices](THIRD-PARTY-NOTICES.txt).

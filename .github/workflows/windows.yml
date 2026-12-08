@@ -65,6 +65,7 @@ jobs:
           Compress-Archive -Path $firmwareFiles -DestinationPath deej-esp32s3.zip
           $windowsFiles = (Get-ChildItem bin -File).FullName
           Compress-Archive -Path $windowsFiles -DestinationPath deej-windows-amd64.zip
+          Compress-Archive -LiteralPath hardware/enclosure/fit-v6-final -DestinationPath deej-enclosure-v6-source.zip
       - uses: actions/upload-artifact@v4
         with:
           name: deej-esp32s3
@@ -74,6 +75,11 @@ jobs:
         with:
           name: deej-windows-amd64
           path: deej-windows-amd64.zip
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deej-enclosure-v6-source
+          path: deej-enclosure-v6-source.zip
           retention-days: 90
       - name: Preserve successful builds as GitHub releases
         if: github.event_name == 'push'
@@ -100,8 +106,8 @@ jobs:
           }
           gh release view $tag --json tagName 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag deej-windows-amd64.zip deej-esp32s3.zip --clobber
+            gh release upload $tag deej-windows-amd64.zip deej-esp32s3.zip deej-enclosure-v6-source.zip --clobber
           } else {
-            gh release create $tag deej-windows-amd64.zip deej-esp32s3.zip --target $env:COMMIT @releaseArgs
+            gh release create $tag deej-windows-amd64.zip deej-esp32s3.zip deej-enclosure-v6-source.zip --target $env:COMMIT @releaseArgs
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
