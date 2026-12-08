@@ -12,6 +12,8 @@ Automated regression coverage includes scalar/list config compatibility; invalid
 - Automated tests cover output action configuration, switching in both directions, disconnected outputs and rollback after a partial failure. Windows device enumeration was checked on the bench PC. Switching audio with the physical button still needs a bench check.
 - The bolder lettering and lid exported as watertight parts with matching faces. Bambu Studio opened the 3MF as one lid with two parts. The rear opening position was verified in the updated base and fit-test meshes. Cable fit in the revised print still needs a bench check.
 
+- The final V6 project retained all nine editable text modifiers and sliced with both colours using the Bambu Lab A1 0.4 mm nozzle preset. The verified OpenSCAD model and font are bundled in the enclosure source ZIP.
+
 See release notes for checks performed on a particular commit. Each portable bundle records its source commit and binary checksums. The UI reads a status snapshot and never calls Core Audio. The old installation and firmware need not change for a separate-folder trial.
 
 Windows amd64 is the release target. Binaries are unsigned. The UI uses Walk. Full enumeration can still pause the audio worker, while serial ingestion continues draining and retaining current values. Periodic refresh reapplies physical positions. Named-device mappings may need updating after a driver reinstall or rename. Foreground targeting is experimental. The original 9600-baud Arduino firmware remains available alongside the ESP32-S3 USB firmware.
