@@ -1,6 +1,8 @@
 # Roadmap
 
-## 1. Bring up the larger display
+## 1. Larger display and optional touch (on hold)
+
+Keep the GMT147SPI and the V6 enclosure for now. Check the visible area in millimetres before buying a replacement. For touch, identify the separate touch controller, pins and interrupt requirements and try the controls on a bench before changing the case.
 
 1. Record the new module's controller, resolution, interface, pin labels, logic voltage and backlight requirements. Measure the active area, PCB, connector position and mounting holes.
 2. Start with a bench test on the existing S3. Check the panel on its own, then run it with all five sliders and four buttons while observing audio response.
@@ -10,21 +12,20 @@
 
 ## 2. Refine Windows Settings
 
-Keep the current sidebar and page layout. Prototype the changes in the existing Lit and WebView2 app so they can be tried on the working mixer.
+The development build retains the sidebar and adds compact assignments, the default playback device, the GMT147SPI preview and the Mixer profile controls. Edge tests cover keyboard shortcuts, light and dark themes, scaled layouts, saving, reverting and simulated reconnect. Check the actual WebView2 window at desktop scaling and with long device names.
 
-- Tighten the spacing on Mixer and Display & buttons. Keep the target names, physical positions and save state easy to scan on smaller windows.
-- Give each hardware button a compact assignment row with its action and current target. Show the active Windows playback device beside a configured output switch.
-- Make the display preview use the selected hardware profile and show how each page fits. Keep colour editing and the screensaver timer together.
-- Check light and dark modes, keyboard navigation and Windows scaling at 125% and 150%. Include save, revert and reconnect checks with any layout change.
+## 3. Mixer controls and bench checks
 
-## 3. Add controls as the need becomes clear
+Try the Windows build first with the current firmware. Keep a copy of the original config and run only one mixer. Quit the tray app to release the controller. The panel additions need the matching application firmware.
 
-| Idea | What to test first |
+| Feature | Next check on the controller |
 | --- | --- |
-| Per-slider calibration | Record the low and high travel for each physical fader, and check whether the endpoints reach 0% and 100% consistently. |
-| Volume pickup | After you change an output or adjust volume in Windows, let the physical slider take control when it reaches the current volume. Test that moving one slider produces no jump in another target. |
-| Named profiles | Save slider mappings, button actions and display settings together. Check switching and restoring them with a disconnected output device. |
-| Output feedback on the panel | Show the new device name briefly when the headphone/speaker button is pressed. Check the same feedback after USB recovery. |
-| User-supplied idle animation | Measure memory use and screen redraw time with the larger panel before choosing GIF limits. |
+| Volume pickup | Enable pickup, save and set Windows master volume to a low level. Leave the fader below it for over five seconds. Move towards the level, then cross it. Repeat from above and after an output switch. Watch the other faders. |
+| Per-slider calibration | With playback stopped, capture both endpoints of one slider, save and verify 0%, midpoint and 100%. Repeat for all five. Check the detail screen after updating firmware. |
+| Named profiles | Store a baseline with **Save as…** and **Save changes**. Change a mapping, a button and the theme, then store a second profile. Switch back with one playback device unplugged. Check both profiles after reopening Settings. |
+| Output feedback | Switch both ways. Confirm the Windows default in Settings and the name in the panel header. Unplug USB, reconnect, then repeat. A stale output name should never replay. |
+| Custom idle animation | Run the built-in GIF and check **Diagnostics** for slowest frame time and minimum free heap. Check response while waking the screen. Use those measurements to choose import limits before adding uploads. |
+
+Repeat the short sleep, reset with a button held, USB port change and overnight wake checks on this build. Record results separately from the v1.1.1 baseline.
 
 [Release validation and remaining bench checks](validation.md).

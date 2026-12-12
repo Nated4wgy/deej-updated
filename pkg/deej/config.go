@@ -8,8 +8,10 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"go.uber.org/zap"
 	"gopkg.in/yaml.v3"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +22,9 @@ const userConfigFilepath = "config.yaml"
 const maxSliders = 32
 
 type Settings struct {
+	Calibration         map[int]FaderRange      `json:"calibration,omitempty"`
+	VolumePickup        bool                    `json:"volume_pickup"`
+	Profiles            []MixerProfile          `json:"profiles,omitempty"`
 	Display             DisplaySettings         `json:"display"`
 	Buttons             [s3Buttons]ButtonAction `json:"buttons"`
 	Controller          string                  `json:"controller"`
@@ -35,13 +40,18 @@ func DefaultSettings() Settings {
 }
 func cloneSettings(s Settings) Settings {
 	r := s
-	r.SliderMapping = map[int][]string{}
-	for id, t := range s.SliderMapping {
-		r.SliderMapping[id] = append([]string(nil), t...)
+	r.SliderMapping = cloneMapping(s.SliderMapping)
+	r.Calibration = maps.Clone(s.Calibration)
+	r.Profiles = slices.Clone(s.Profiles)
+	for i := range r.Profiles {
+		r.Profiles[i].SliderMapping = cloneMapping(s.Profiles[i].SliderMapping)
 	}
 	return r
 }
 func (s Settings) Validate() error {
+	if err := s.validateMixerOptions(); err != nil {
+		return err
+	}
 	if err := s.Display.validate(); err != nil {
 		return err
 	}
@@ -96,6 +106,12 @@ func ParseSettings(data []byte) (Settings, error) {
 		seen[key] = true
 		var err error
 		switch key {
+		case "profiles":
+			err = node.Decode(&s.Profiles)
+		case "calibration":
+			err = node.Decode(&s.Calibration)
+		case "volume_pickup":
+			err = node.Decode(&s.VolumePickup)
 		case "display":
 			err = node.Decode(&s.Display)
 		case "buttons":
@@ -182,11 +198,26 @@ func SaveSettings(filename string, s Settings) error {
 	} else {
 		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
 	}
-	fields := []struct {
+	type field struct {
 		key   string
-		value interface{}
-	}{{"display", s.Display}, {"buttons", s.Buttons}, {"slider_mapping", s.SliderMapping}, {"controller", s.Controller}, {"com_port", s.COMPort}, {"baud_rate", s.BaudRate}, {"invert_sliders", s.InvertSliders}, {"noise_reduction", s.NoiseReductionLevel}}
+		value any
+	}
 	mapping := doc.Content[0]
+	fields := []field{
+		{"display", s.Display}, {"buttons", s.Buttons}, {"slider_mapping", s.SliderMapping},
+		{"controller", s.Controller}, {"com_port", s.COMPort}, {"baud_rate", s.BaudRate},
+		{"invert_sliders", s.InvertSliders}, {"noise_reduction", s.NoiseReductionLevel},
+	}
+	// Leave untouched legacy files compact, but persist clearing the last profile or range.
+	if len(s.Profiles) > 0 || seenKey(mapping, "profiles") {
+		fields = append(fields, field{"profiles", s.Profiles})
+	}
+	if len(s.Calibration) > 0 || seenKey(mapping, "calibration") {
+		fields = append(fields, field{"calibration", s.Calibration})
+	}
+	if s.VolumePickup || seenKey(mapping, "volume_pickup") {
+		fields = append(fields, field{"volume_pickup", s.VolumePickup})
+	}
 	for _, field := range fields {
 		var value yaml.Node
 		if err = value.Encode(field.value); err != nil {

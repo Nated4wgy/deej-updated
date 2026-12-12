@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -26,17 +27,21 @@ const (
 )
 
 type s3Input struct {
-	sequence     uint32
-	positions    [s3Sliders]uint16
-	presses      [s3Buttons]byte
-	held         byte
-	displayStyle bool
-	displayPages bool
-	saverSeconds uint16
-	saverFlags   byte
+	sequence      uint32
+	positions     [s3Sliders]uint16
+	presses       [s3Buttons]byte
+	held          byte
+	displayStyle  bool
+	displayPages  bool
+	panelFeedback bool
+	maxSaverUs    uint32
+	minHeapBytes  uint32
+	saverSeconds  uint16
+	saverFlags    byte
 }
 
 type s3Feedback struct {
+	output  string
 	volumes [s3Sliders]byte
 	labels  [s3Sliders]string
 	muted   byte
@@ -77,6 +82,11 @@ func decodeS3Input(report []byte, token uint32) (s3Input, error) {
 	}
 	input.held = report[24]
 	input.displayStyle = report[25]&1 != 0
+	input.panelFeedback = report[25]&4 != 0
+	if input.panelFeedback {
+		input.maxSaverUs = binary.LittleEndian.Uint32(report[29:33])
+		input.minHeapBytes = binary.LittleEndian.Uint32(report[33:37])
+	}
 	input.displayPages = report[25]&2 != 0
 	if input.displayPages {
 		input.saverSeconds = binary.LittleEndian.Uint16(report[26:28])
@@ -133,6 +143,22 @@ func (d DisplaySettings) styleReport(token uint32) [s3ReportSize]byte {
 	return report
 }
 
+// Reserved bytes in the style packet. Older firmware ignores this extension.
+func (cfg Settings) panelReport(token uint32, output string) [s3ReportSize]byte {
+	out := cfg.Display.styleReport(token)
+	out[16] = 1
+	if cfg.InvertSliders {
+		out[17] = 1
+	}
+	for i := 0; i < s3Sliders; i++ {
+		r := cfg.faderRange(i)
+		binary.LittleEndian.PutUint16(out[18+4*i:], r.Low)
+		binary.LittleEndian.PutUint16(out[20+4*i:], r.High)
+	}
+	writeS3Text(out[38:], output)
+	return out
+}
+
 type s3Connection interface {
 	read([]byte) (bool, error)
 	write([]byte) error
@@ -177,7 +203,7 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 	var buffer [s3ReportSize]byte
 	var last, lastHeartbeat, lastStyle, lastPages, connectedAt time.Time
 	var previousStyle, previousFeedback, previousPages [s3ReportSize]byte
-	style := cfg.Display.styleReport(token)
+	rescale := false
 	var previous s3Input
 	var lastPositions [s3Sliders]float32
 	feedback := emptyS3Feedback()
@@ -190,11 +216,11 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 			return errReconnectRequested
 		case <-s.reload:
 			next := s.deej.config.Snapshot()
-			if next.Controller != cfg.Controller || next.InvertSliders != cfg.InvertSliders {
+			if next.Controller != cfg.Controller {
 				return nil
 			}
+			rescale = rescale || next.InvertSliders != cfg.InvertSliders || !maps.Equal(cfg.Calibration, next.Calibration) || next.VolumePickup != cfg.VolumePickup
 			cfg = next
-			style = cfg.Display.styleReport(token)
 		default:
 		}
 		now := time.Now()
@@ -221,6 +247,12 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 			lastHeartbeat, previousFeedback = now, report
 		}
 		if previous.displayStyle {
+			var style [s3ReportSize]byte
+			if previous.panelFeedback {
+				style = cfg.panelReport(token, feedback.output)
+			} else {
+				style = cfg.Display.styleReport(token)
+			}
 			if style != previousStyle || now.Sub(lastStyle) >= 2*time.Second {
 				if err := p.write(style[:]); err != nil {
 					return fmt.Errorf("write Deej S3 display settings: %w", err)
@@ -263,22 +295,20 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 		}
 		positions := make([]float32, s3Sliders)
 		for i, raw := range input.positions {
-			value := util.NormalizeScalar(float32(raw) / 1000)
-			if cfg.InvertSliders {
-				value = 1 - value
-			}
-			positions[i] = value
+			positions[i] = cfg.s3Position(i, raw)
 		}
 		s.mu.Lock()
 		s.status = SerialStatus{Connected: true, Port: "Deej S3", Positions: positions, LastFrame: last,
+			RawPositions: input.positions[:], PanelFeedback: input.panelFeedback,
+			MaxSaverUs: input.maxSaverUs, MinHeapBytes: input.minHeapBytes,
 			DeviceID: strings.TrimPrefix(id, "DEEJ-"), Buttons: input.held,
 			DisplayStyle: input.displayStyle, DisplayPages: input.displayPages, SaverSeconds: input.saverSeconds,
 			SaverActive: input.saverFlags&1 != 0, SaverEnabled: input.saverFlags&2 != 0, s3Token: token}
 		s.mu.Unlock()
 		for i, value := range positions {
-			if first || util.SignificantlyDifferent(lastPositions[i], value, cfg.NoiseReductionLevel) {
+			if first || rescale || util.SignificantlyDifferent(lastPositions[i], value, cfg.NoiseReductionLevel) {
 				lastPositions[i] = value
-				s.pending.publish(SliderMoveEvent{SliderID: i, PercentValue: value, ReceivedAt: last, Snapshot: first})
+				s.pending.publish(SliderMoveEvent{SliderID: i, PercentValue: value, ReceivedAt: last, Snapshot: first || rescale, raw: input.positions[i], s3Token: token})
 			}
 		}
 		if !first {
@@ -292,6 +322,7 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 				}
 			}
 		}
+		rescale = false
 		previous = input
 		if first && s.deej.sessions != nil {
 			s.deej.sessions.refreshSessions(true)

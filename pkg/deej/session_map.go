@@ -24,6 +24,8 @@ const (
 )
 
 type AudioStatus struct {
+	DefaultOutput     string   `json:"default_output,omitempty"`
+	WindowsLevels     []int    `json:"windows_levels,omitempty"`
 	Targets           []string `json:"targets"`
 	Error             string   `json:"error,omitempty"`
 	ConfigRevision    string   `json:"config_revision"`
@@ -59,6 +61,10 @@ type sessionMap struct {
 	s3View            byte
 	s3Focus           byte
 	buttonActions     chan buttonJob
+	outputUntil       time.Time
+	outputToken       uint32
+	lastInput         [maxSliders]SliderMoveEvent
+	hasInput          [maxSliders]bool
 }
 
 func newSessionMap(d *Deej, logger *zap.SugaredLogger, finder SessionFinder) (*sessionMap, error) {
@@ -70,6 +76,11 @@ func (m *sessionMap) Status() AudioStatus {
 	s := m.status
 	s.Targets = append([]string(nil), s.Targets...)
 	s.EffectiveSettings = cloneSettings(s.EffectiveSettings)
+	if !m.lastS3Feedback.IsZero() && time.Since(m.lastS3Feedback) < time.Second {
+		for _, level := range m.s3Feedback.volumes {
+			s.WindowsLevels = append(s.WindowsLevels, int(level))
+		}
+	}
 	return s
 }
 func (m *sessionMap) initialize() error {
@@ -157,7 +168,18 @@ func (m *sessionMap) loadConfig() bool {
 	previous, first := m.config, m.configRevision == ""
 	m.config, m.configRevision, _ = m.deej.config.SnapshotState()
 	mappingChanged := !maps.EqualFunc(previous.SliderMapping, m.config.SliderMapping, slices.Equal[[]string])
-	if mappingChanged {
+	sourceChanged := previous.Controller != m.config.Controller || previous.COMPort != m.config.COMPort || previous.BaudRate != m.config.BaudRate
+	if sourceChanged {
+		for id, event := range m.desired {
+			if event.s3Token == 0 || event.s3Token != m.deej.serial.currentS3Token() || m.config.Controller != s3Controller {
+				delete(m.desired, id)
+			}
+		}
+	}
+	if sourceChanged || previous.InvertSliders != m.config.InvertSliders || !maps.Equal(previous.Calibration, m.config.Calibration) {
+		clear(m.hasInput[:])
+	}
+	if mappingChanged || sourceChanged {
 		m.foregroundTargets = map[int][]string{}
 	}
 	if first || previous.Display.View != m.config.Display.View || previous.Controller != m.config.Controller {
@@ -174,9 +196,10 @@ func (m *sessionMap) loadConfig() bool {
 	m.statusMu.Lock()
 	m.status.ConfigRevision = m.configRevision
 	m.status.EffectiveSettings = cloneSettings(m.config)
+	m.status.EffectiveSettings.Profiles = nil
 	m.statusMu.Unlock()
-	return mappingChanged || previous.Controller != m.config.Controller || previous.InvertSliders != m.config.InvertSliders ||
-		previous.NoiseReductionLevel != m.config.NoiseReductionLevel || previous.COMPort != m.config.COMPort || previous.BaudRate != m.config.BaudRate
+	return mappingChanged || sourceChanged || previous.VolumePickup != m.config.VolumePickup || !maps.Equal(previous.Calibration, m.config.Calibration) || previous.InvertSliders != m.config.InvertSliders ||
+		previous.NoiseReductionLevel != m.config.NoiseReductionLevel
 }
 func (m *sessionMap) discover() {
 	start := time.Now()
@@ -200,7 +223,17 @@ func (m *sessionMap) discover() {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
+	var output string
+	if f, ok := m.sessionFinder.(interface{ DefaultOutput() string }); ok {
+		output = f.DefaultOutput()
+	}
+	token := m.deej.serial.currentS3Token()
 	m.statusMu.Lock()
+	if output != "" && m.status.DefaultOutput != "" && output != m.status.DefaultOutput && token != 0 {
+		m.outputToken = token
+		m.outputUntil = time.Now().Add(2 * time.Second)
+	}
+	m.status.DefaultOutput = output
 	m.status.Targets = keys
 	m.status.Error = ""
 	m.status.LastDiscoveryMS = float64(time.Since(start).Microseconds()) / 1000
@@ -215,23 +248,35 @@ func (m *sessionMap) clear() {
 	m.m = map[string][]Session{}
 }
 func (m *sessionMap) reapply() {
-	// Do not replay an old value ahead of a newer sample received during discovery.
+	// A move received during discovery is real input. Cached positions are not.
+	var fresh [maxSliders]bool
 	for _, event := range m.deej.serial.pending.take() {
 		m.desired[event.SliderID] = event
-		if !event.Snapshot {
-			delete(m.foregroundTargets, event.SliderID)
-		}
+		fresh[event.SliderID] = true
 	}
 	for id := 0; id < maxSliders; id++ {
-		if event, ok := m.desired[id]; ok {
-			m.apply(event, false)
+		if event, ok := m.desired[id]; ok && (fresh[id] || !m.config.VolumePickup) {
+			m.apply(event, fresh[id] && !event.Snapshot)
 		}
 	}
 }
 func (m *sessionMap) apply(event SliderMoveEvent, measure bool) {
-	if m.config.Controller == s3Controller && !m.deej.serial.isS3Connected() {
+	id := event.SliderID
+	if m.config.Controller == s3Controller {
+		if event.s3Token == 0 || event.s3Token != m.deej.serial.currentS3Token() {
+			return
+		}
+		// A reload and a USB report can arrive in either order.
+		event.PercentValue = m.config.s3Position(id, event.raw)
+	} else if event.s3Token != 0 {
 		return
 	}
+	prev, known := m.lastInput[id], m.hasInput[id]
+	m.lastInput[id], m.hasInput[id] = event, true
+	if m.config.VolumePickup && (event.Snapshot || !measure) {
+		return
+	}
+	known = known && prev.s3Token == event.s3Token
 	if measure {
 		delete(m.foregroundTargets, event.SliderID)
 	}
@@ -253,7 +298,11 @@ func (m *sessionMap) apply(event SliderMoveEvent, measure bool) {
 		}
 		for _, key := range keys {
 			for _, session := range m.m[key] {
-				// Events already pass a noise filter. Avoid a synchronous GetVolume before every Set.
+				// Read only on real movements with pickup enabled. Sessions in a
+				// group can have different levels and pick up independently.
+				if m.config.VolumePickup && !canPickUp(session, prev.PercentValue, event.PercentValue, known) {
+					continue
+				}
 				if err := session.SetVolume(event.PercentValue); err != nil {
 					m.statusMu.Lock()
 					m.status.Error = err.Error()
@@ -282,6 +331,25 @@ func (m *sessionMap) apply(event SliderMoveEvent, measure bool) {
 		m.statusMu.Unlock()
 	}
 }
+func canPickUp(s Session, previous, next float32, known bool) bool {
+	var level float32
+	if reader, ok := s.(interface{ ReadVolume() (float32, error) }); ok {
+		var err error
+		level, err = reader.ReadVolume()
+		if err != nil {
+			return false
+		}
+	} else {
+		level = s.GetVolume()
+	}
+	// Allow half a percentage point for Windows endpoint rounding.
+	const epsilon = 0.0051
+	if !known {
+		previous = next
+	}
+	return level >= 0 && level <= 1 && level >= min(previous, next)-epsilon && level <= max(previous, next)+epsilon
+}
+
 func (m *sessionMap) resolveTarget(target string) []string {
 	target = strings.ToLower(target)
 	switch target {

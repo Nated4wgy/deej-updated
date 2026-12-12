@@ -29,7 +29,7 @@ func TestWindowsAudioIntegration(t *testing.T) {
 	if status.Error != "" {
 		t.Fatal(status.Error)
 	}
-	t.Logf("%d targets discovered in %.2f ms", len(status.Targets), status.LastDiscoveryMS)
+	t.Logf("%d targets discovered in %.2f ms, playback name available: %t", len(status.Targets), status.LastDiscoveryMS, status.DefaultOutput != "")
 	m.refreshSessions(true)
 	time.Sleep(150 * time.Millisecond)
 	if status = m.Status(); status.Error != "" {

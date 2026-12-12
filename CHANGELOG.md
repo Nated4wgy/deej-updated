@@ -2,6 +2,13 @@
 
 Notable user-facing changes to the Windows 11 edition of deej.
 
+## Unreleased
+
+- Added named mixer profiles, optional volume pickup and independent endpoint calibration for five S3 sliders.
+- Updated Mixer and Display & buttons with compact assignments, Windows levels and playback device feedback.
+- Added calibrated panel readouts, temporary output names and GIF timing and memory diagnostics on compatible firmware.
+- Fixed percentage rounding, stale USB events after reconnect and edits being marked saved while an earlier save was pending.
+
 ## [1.1.1] - 2026-12-08
 
 ### Enclosure

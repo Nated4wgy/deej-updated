@@ -26,8 +26,20 @@
 <main>
 <section class="page active" id="page-mixer">
  <div class="page-heading"><div><h1>Mixer</h1></div><div class="connection-pill" id="connection"><span class="dot"></span><span id="connection-label">Checking connection</span></div></div>
+ <div class="profile-bar">
+  <label for="profiles">Profile</label><select id="profiles"></select>
+  <div class="button-row">
+   <button class="secondary" id="new-profile">Save as…</button>
+   <button class="secondary" id="replace-profile">Update</button>
+   <button class="text-button" id="delete-profile">Delete</button>
+  </div>
+ </div>
  <div class="section-title"><h2>Sliders</h2><button class="text-button" id="add-slider"><svg><use href="#plus"/></svg>Add slider</button></div>
  <div class="cards" id="cards"></div>
+ <div class="pickup-row">
+  <label class="check-field"><input type="checkbox" id="pickup" role="switch">Volume pickup</label>
+  <small id="pickup-hint">Move each slider to the Windows level before it takes control.</small>
+ </div>
  <div class="offline-note" id="offline-note" hidden><svg><use href="#plug"/></svg><div><strong>Mixer offline</strong><p>Settings can be edited while the mixer is stopped.</p></div><button class="secondary" id="start-mixer">Start mixer</button></div>
 
 </section>
@@ -42,6 +54,12 @@
   <label class="preference"><div><h3>Invert slider direction</h3></div><span class="switch"><input id="invert" type="checkbox" role="switch"><span></span></span></label>
   <label class="preference"><div><h3>Start with Windows</h3><p>Run in the tray at sign-in.</p></div><span class="switch"><input id="startup" type="checkbox" role="switch"><span></span></span></label>
  </div>
+ <details class="settings-card" id="calibration" hidden>
+  <summary>Slider calibration</summary>
+  <p class="caption">Move one slider to each end and capture the lower and higher readings. These are raw values before inversion, from 0 to 1000.</p>
+  <p id="calibration-note" class="caption" role="status"></p>
+  <div id="calibration-rows"></div>
+ </details>
  <div class="settings-card"><h2>Configuration</h2><div class="file-path" id="file-path"></div><div class="button-row"><button class="secondary" id="open-config">Advanced YAML <svg><use href="#arrow"/></svg></button><button class="secondary" id="open-folder">Open folder</button><button class="secondary" id="reload">Reload configuration</button><button class="secondary" id="restore">Restore backup</button></div></div>
 </section>
 <section class="page" id="page-s3">
@@ -51,11 +69,11 @@
   <div class="display-controls">
    <h2>Display</h2>
    <label>Default screen<select id="display-view"><option value="mixer">Mixer</option><option value="detail">Slider detail</option><option value="status">Connection status</option><option value="shortcuts">Shortcuts</option><option value="microphone">Microphone</option></select></label>
-   <label>Show slider detail on activity<select id="display-focus"><option value="0">Off</option><option value="1">1 second</option><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="4">4 seconds</option><option value="5">5 seconds</option><option value="6">6 seconds</option><option value="7">7 seconds</option></select></label>
+   <label>Slider detail on activity<select id="display-focus"><option value="0">Off</option><option value="1">1 second</option><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="4">4 seconds</option><option value="5">5 seconds</option><option value="6">6 seconds</option><option value="7">7 seconds</option></select></label>
    <label class="check-field"><input id="display-flip" type="checkbox" role="switch"> Flip screen 180°</label>
-   <label>GIF screensaver delay (seconds)
+   <label class="idle-field">GIF screensaver (seconds)
     <input id="display-idle" type="number" min="0" max="600" step="1" required aria-describedby="display-idle-help">
-    <small id="display-idle-help">0 turns the screensaver off.</small>
+    <small id="display-idle-help">0 = off</small>
    </label>
    <p class="timer-state" id="display-timer-status" hidden></p>
    <div class="palette-heading"><h3>Panel colours</h3><button type="button" class="text-button" id="display-reset">Reset colours</button></div>
@@ -80,6 +98,7 @@
 
   </div>
   <div class="preview-area">
+   <div class="preview-heading"><h3>Preview</h3><span id="panel-model"></span></div>
    <div class="lcd" id="lcd" role="group" aria-label="Display preview"></div>
    <div class="preview-controls"><label>Try slider<input id="preview-slider" type="range" min="0" max="100" value="64"></label><label>Channel<select id="preview-channel"></select></label></div>
   </div>
@@ -88,6 +107,7 @@
  <div class="settings-card">
   <div class="button-assignments-heading">
    <h2>Button assignments</h2>
+   <span id="active-output" hidden></span>
    <button type="button" id="refresh-audio-outputs" class="secondary" hidden>Refresh outputs</button>
   </div>
   <div class="button-assignments" id="button-assignments"></div>
@@ -98,13 +118,25 @@
 <section class="page" id="page-diagnostics">
  <div class="page-heading"><div><h1>Diagnostics</h1></div></div>
  <div class="diagnostic-grid"><div class="settings-card"><span class="metric-label">MIXER</span><h2 id="diagnostic-engine">Checking</h2><p class="muted" id="diagnostic-serial">Waiting for status</p></div><div class="settings-card"><span class="metric-label">RECEIVED → APPLIED</span><h2 id="diagnostic-p95">—</h2><p class="muted">95th percentile, recent slider changes</p></div></div>
+ <div class="settings-card" id="panel-stats" hidden>
+  <h2>Deej S3 · GMT147SPI</h2>
+  <p class="caption" id="panel-timing"></p>
+ </div>
  <div class="settings-card"><h2>Audio targets</h2><div class="target-list" id="diagnostic-targets"></div><p id="audio-error" class="error-detail" hidden></p></div>
  <p class="caption">Response timing starts when Deej receives a slider sample. It excludes controller, USB and audible playback delay.</p>
 </section>
 <div class="notice" id="notice" role="alert" hidden></div>
 </main>
-<footer><div class="save-state"><span id="save-dot" class="dot saved"></span><div><strong id="save-title">All changes saved</strong><span id="save-detail"></span></div></div><div class="button-row"><button id="revert" class="secondary" disabled>Revert</button><button id="save" class="primary" disabled><svg><use href="#check"/></svg>Save changes</button></div></footer>
+<footer><div class="save-state" role="status"><span id="save-dot" class="dot saved"></span><div><strong id="save-title">All changes saved</strong><span id="save-detail"></span></div></div><div class="button-row"><button id="revert" class="secondary" disabled>Revert</button><button id="save" class="primary" disabled><svg><use href="#check"/></svg>Save changes</button></div></footer>
 </div></div>
+<dialog id="name-dialog">
+ <form id="name-form">
+  <div class="dialog-heading"><h2>Save mixer profile</h2></div>
+  <label>Profile name<input id="profile-name" maxlength="40" required autocomplete="off"></label>
+  <p class="caption">Includes slider targets, button assignments and display settings. Click Save changes to keep the profile.</p>
+  <div class="button-row"><button type="button" id="cancel-profile" class="secondary">Cancel</button><button type="submit" class="primary">Create profile</button></div>
+ </form>
+</dialog>
 <dialog id="picker"><div class="dialog-heading"><div><h2 id="picker-title">Add a target</h2></div><button class="icon-button" id="picker-close" aria-label="Close target picker">×</button></div><input id="target-search" placeholder="Search apps, devices or system controls…" aria-label="Search targets"><div class="picker-options" id="picker-options"></div><div class="manual-target" id="manual-target" hidden><p>Enter an executable or full device name.</p><button class="secondary" id="add-manual">Add typed target</button></div></dialog>
 <dialog id="confirm"><h2 id="confirm-title">Discard changes?</h2><p id="confirm-message"></p><div class="button-row"><button id="confirm-cancel" class="secondary">Cancel</button><button id="confirm-yes" class="primary">Continue</button></div></dialog>
 <script>/*SCRIPT*/</script></body></html>

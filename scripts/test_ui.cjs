@@ -14,13 +14,13 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
    window.fixture={settings:{slider_mapping:{0:['master'],1:['discord.exe']},com_port:'COM4',baud_rate:9600,invert_sliders:false,noise_reduction:'default'},revision:'initial',startup:false,ports:['COM4','COM7'],outputs:[{id:'speaker-id',name:'Speakers',available:true},{id:'headphones-id',name:'Headphones',available:true}],filename:'C:/Deej/config.yaml',version:'test-preview',has_backup:true,live:true,saved:null,conflict:false};
    window.chrome={webview:{postMessage:message=>{const req=JSON.parse(message);const f=window.fixture;let result=null,error='';switch(req.method){
     case 'initial':result={settings:structuredClone(f.settings),revision:f.revision,startup:f.startup,ports:f.ports,audio_outputs:f.outputs,filename:f.filename,version:f.version,has_backup:f.has_backup};break;
-    case 'status':result={live:f.live,status:{serial:{connected:true,port:f.settings.controller==='esp32s3'?'Deej S3':'COM4',device_id:f.settings.controller==='esp32s3'?'TEST-S3':'',display_style:f.settings.controller==='esp32s3',display_pages:f.settings.controller==='esp32s3',saver_enabled:true,saver_seconds:25,positions:[.3,.5,.8,0,1],last_frame:new Date().toISOString()},audio:{targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
+    case 'status':result={live:f.live,status:{serial:{connected:true,port:f.settings.controller==='esp32s3'?'Deej S3':'COM4',device_id:f.settings.controller==='esp32s3'?'TEST-S3':'',display_style:f.settings.controller==='esp32s3',display_pages:f.settings.controller==='esp32s3',saver_enabled:true,saver_seconds:25,positions:[.3,.5,.8,0,1],raw_positions:f.raw||[87,500,800,0,1000],panel_feedback:true,max_saver_us:12456,min_heap_bytes:102400,last_frame:new Date().toISOString()},audio:{default_output:f.output||'Speakers',windows_levels:[67,50,255,0,100],targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
     case 'save':if(f.conflict){error='settings changed outside this window';break;}f.saved=structuredClone(req.params);f.settings=structuredClone(req.params.settings);f.startup=req.params.startup;f.revision='saved';result=f.revision;break;
     case 'ports':result=f.ports;break;
     case 'audio_outputs':result=f.outputs;break;
     case 'browse_app':result='C:/Tools/player.exe';break;
     case 'restore':f.settings.slider_mapping={0:['master']};f.revision='restored';break;
-   }queueMicrotask(()=>window.deejReceive({id:req.id,result,error}));}}};
+   }const finish=()=>window.deejReceive({id:req.id,result,error});if(req.method==='save'&&f.delaySave)f.finishSave=finish;else queueMicrotask(finish);}}};
   });
   await page.setContent(html);await page.getByRole('heading',{name:'Mixer',exact:true}).waitFor();await page.getByText('Connected · COM4',{exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector('.meter').getAttribute('aria-valuenow')==='30');
@@ -102,8 +102,97 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
    return nav.right<page.left && items.every((item,i)=>!i||item.top>=items[i-1].bottom);
   });
   assert.equal(layout,true,'main navigation must be a left-hand vertical sidebar');
+  await page.evaluate(()=>window.fixture.conflict=false);
+  await page.locator('#pickup').check();
+  await page.locator('#new-profile').click();
+  await page.locator('#profile-name').fill('Desk');
+  await page.keyboard.press('Enter');
+  await page.locator('#name-dialog').waitFor({state:'hidden'});
+  await page.keyboard.press('Control+s');
+  await page.getByText('Settings applied',{exact:true}).waitFor();
+  assert.equal((await page.evaluate(()=>window.fixture.saved)).settings.volume_pickup,true);
+  await page.locator('#cards .level').first().filter({hasText:'Windows 67%'}).waitFor();
+  await page.locator('[data-page="device"]').click();
+  await page.locator('#calibration summary').click();
+  await page.getByRole('button',{name:'Capture low for slider 1'}).click();
+  await page.getByRole('button',{name:'Capture high for slider 1'}).click();
+  await page.getByRole('alert').filter({hasText:'at least 100'}).waitFor();
+  await page.evaluate(()=>window.fixture.raw=[940,500,800,0,1000]);
+  await page.getByText('Raw 940',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Capture high for slider 1'}).click();
+  await page.evaluate(()=>window.fixture.live=false);
+  await page.waitForFunction(()=>document.querySelector('#calibration-rows button').disabled);
+  await page.evaluate(()=>window.fixture.live=true);
+  await page.waitForFunction(()=>!document.querySelector('#calibration-rows button').disabled);
+  await page.locator('[data-page="s3"]').click();
+  await page.locator('#active-output').filter({hasText:'Speakers'}).waitFor();
+  await page.evaluate(()=>window.fixture.output='Headphones');
+  await page.locator('#active-output').filter({hasText:'Headphones'}).waitFor();
+  await page.locator('#display-view').selectOption('mixer');
+  await page.locator('#display-flip').uncheck();
+  await page.locator('#display-labels input').first().fill('Headset');
+  await page.getByLabel('Button 2',{exact:true}).selectOption('play_pause');
+  await page.locator('[data-page="mixer"]').click();
+  await page.locator('#new-profile').click();
+  await page.locator('#profile-name').fill('Gaming');
+  await page.keyboard.press('Enter');
+  await page.locator('#profiles').selectOption('0');
+  await page.locator('[data-page="s3"]').click();
+  assert.equal(await page.locator('#display-view').inputValue(),'shortcuts');
+  assert.equal(await page.locator('#display-labels input').first().inputValue(),'Desk');
+  assert.equal(await page.getByLabel('Button 2',{exact:true}).inputValue(),'open_app');
+  assert.equal(await secondOutput.inputValue(),'headphones-id');
+  await page.locator('#save').click();
+  await page.getByText('Settings applied',{exact:true}).waitFor();
+  const profileSave=await page.evaluate(()=>window.fixture.saved.settings);
+  assert.deepEqual(profileSave.calibration[0],{low:87,high:940});
+  assert.equal(profileSave.profiles[1].display.labels[0],'Headset');
+  await page.locator('[data-page="mixer"]').click();
+  await page.locator('#profiles').selectOption('1');
+  await page.evaluate(()=>window.fixture.delaySave=true);
+  await page.locator('#save').click();
+  await page.waitForFunction(()=>window.fixture.finishSave);
+  await page.locator('#pickup').uncheck();
+  await page.evaluate(()=>window.fixture.finishSave());
+  await page.waitForFunction(()=>!document.querySelector('#save').disabled);
+  assert.equal(await page.locator('#save-title').textContent(),'Unsaved changes');
+  await page.evaluate(()=>window.fixture.delaySave=false);
+  await page.locator('#revert').click();
+  await page.locator('#confirm-yes').click();
+  await page.waitForFunction(()=>document.querySelector('#save').disabled);
+  assert.equal(await page.locator('#pickup').isChecked(),true);
+  assert.equal(await page.locator('#profiles').inputValue(),'1');
+  if(process.env.UI_SCREENSHOT_DIR) {
+   await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});
+   await page.setViewportSize({width:1180,height:850});
+   for(const id of ['mixer','s3','device']){
+    await page.locator('[data-page="'+id+'"]').click();
+    await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,id+'.png')});
+   }
+   await page.locator('[data-page="mixer"]').click();
+  }
+  await page.locator('[data-page="diagnostics"]').click();
+  await page.locator('#panel-timing').filter({hasText:'12.5 ms'}).filter({hasText:'100 KiB'}).waitFor();
+  const cdp=await page.context().newCDPSession(page);
+  for(const scale of [1.25,1.5]){
+   await cdp.send('Emulation.setDeviceMetricsOverride',{width:Math.floor(1180/scale),height:Math.floor(850/scale),deviceScaleFactor:scale,mobile:false});
+   for(const mode of ['dark','light']){
+    if(await page.locator('html').getAttribute('data-theme')!==mode)await page.locator('#theme').click();
+    for(const id of ['mixer','device','s3','diagnostics']){
+     await page.locator('[data-page="'+id+'"]').click();
+     const metrics=await page.evaluate(()=>({
+      width:document.querySelector('main').clientWidth,content:document.querySelector('main').scrollWidth,
+      footer:document.querySelector('footer').getBoundingClientRect().bottom,height:innerHeight
+     }));
+     assert.ok(metrics.content<=metrics.width+1 && metrics.footer<=metrics.height+1,id+' '+scale+' '+JSON.stringify(metrics));
+    }
+   }
+  }
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
+  await page.locator('[data-page="mixer"]').click();
+  await page.locator('#theme').click();
   assert.deepEqual(errors,[]);
   if(process.env.UI_SCREENSHOT_DIR){await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});await page.setViewportSize({width:1180,height:850});await page.evaluate(()=>{window.fixture.live=false;window.fixture.conflict=false;});await page.waitForFunction(()=>document.querySelector('#engine-state').textContent==='Mixer offline');await page.waitForFunction(()=>Array.from(document.querySelectorAll('.meter-fill')).every(el=>parseFloat(getComputedStyle(el).width)<0.1));await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-dark.png')});await page.getByRole('button',{name:'Light mode',exact:true}).click();await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-light.png')});}
-  console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, panel colours, screensaver settings, display preview, button assignments, device settings, safe text rendering, conflicts, revert and responsive layout.');
+  console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, panel colours, screensaver settings, display preview, button assignments, device settings, safe text rendering, conflicts, revert, responsive layout, profiles, pickup, endpoint capture, reconnect, pending saves and 125/150% scaling.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -48,8 +48,15 @@ struct DisplayStyle {
   uint16_t idleSeconds = 0;
 };
 
+struct PanelOptions {
+  bool invert = false;
+  uint16_t low[sliders] = {}, high[sliders] = {1000,1000,1000,1000,1000};
+  char output[27] = {};
+};
+
 struct StyleReport {
   uint32_t token;
+  PanelOptions panel;
   DisplayStyle style;
 };
 
@@ -62,6 +69,8 @@ struct PageReport {
 };
 
 struct DisplayState {
+  char output[27] = {};
+  uint32_t scaleVersion = 0;
   DisplayStyle style;
   PageReport pages;
   Feedback feedback;
@@ -89,6 +98,7 @@ QueueHandle_t displayQueue;
 QueueHandle_t styleQueue;
 QueueHandle_t pageQueue;
 std::atomic<uint32_t> saverStatus{0};
+std::atomic<uint32_t> maxSaverFrameUs{0}, minHeapBytes{0};
 
 class ControllerHID : public USBHIDDevice {
  public:
@@ -104,6 +114,21 @@ class ControllerHID : public USBHIDDevice {
       next.token = get32(data + 1);
       next.style = {get16(data + 5), get16(data + 7), get16(data + 9), get16(data + 11),
                     get16(data + 13)};
+      // The host counts the HID ID as byte 0. Here data starts at byte 1.
+      if (data[15] == 1) {
+        next.panel.invert = data[16] == 1;
+        for (int i = 0; i < sliders; ++i) {
+          const int low = get16(data + 17 + 4*i);
+          const int high = get16(data + 19 + 4*i);
+          if (high > 1000 || high - low < 100) return;
+          next.panel.low[i] = low;
+          next.panel.high[i] = high;
+        }
+        for (int i = 0; i < 26 && data[37+i]; ++i) {
+          const uint8_t ch = data[37+i];
+          next.panel.output[i] = ch >= 32 && ch <= 126 ? char(ch) : '?';
+        }
+      }
       if (next.token && next.style.idleSeconds <= 600) xQueueOverwrite(styleQueue, &next);
       return;
     }
@@ -164,6 +189,8 @@ Button button[buttons];
 uint16_t position[sliders] = {};
 Feedback feedback;
 DisplayStyle displayStyle;
+PanelOptions panelOptions;
+uint32_t panelToken = 0, scaleVersion = 0;
 PageReport pageData;
 uint32_t sequence = 0, lastSent = 0;
 uint8_t sent[payloadSize] = {};
@@ -186,11 +213,13 @@ void sendInput(uint32_t now, uint8_t held) {
   }
   for (int i = 0; i < buttons; ++i) packet[19 + i] = button[i].count;
   packet[23] = held;
-  packet[24] = 3;  // Display settings, extra pages and screensaver telemetry.
+  packet[24] = 7;  // Style, pages/timer, calibrated positions and output name.
   const uint32_t timer = saverStatus.load(std::memory_order_relaxed);
   packet[25] = timer;
   packet[26] = timer >> 8;
   packet[27] = timer >> 16;
+  put32(packet + 28, maxSaverFrameUs.load(std::memory_order_relaxed));
+  put32(packet + 32, minHeapBytes.load(std::memory_order_relaxed));
   bool changed = memcmp(packet + 19, sent + 19, 5) != 0 || get32(sent + 1) != feedback.token;
   for (int i = 0; i < sliders; ++i) {
     int previous = sent[9 + i * 2] | (sent[10 + i * 2] << 8);
@@ -248,11 +277,17 @@ void loop() {
   StyleReport nextStyle;
   if (styleQueue && xQueueReceive(styleQueue, &nextStyle, 0) && online && nextStyle.token == feedback.token) {
     displayStyle = nextStyle.style;
+    if (panelOptions.invert != nextStyle.panel.invert ||
+        memcmp(panelOptions.low, nextStyle.panel.low, sizeof(panelOptions.low)) ||
+        memcmp(panelOptions.high, nextStyle.panel.high, sizeof(panelOptions.high))) ++scaleVersion;
+    panelOptions = nextStyle.panel;
+    panelToken = nextStyle.token;
   }
 
   DisplayState state;
   state.feedback = feedback;
   state.style = displayStyle;
+  state.scaleVersion = scaleVersion;
   PageReport nextPage;
   if (pageQueue && xQueueReceive(pageQueue, &nextPage, 0) && online && nextPage.token == feedback.token) {
     pageData = nextPage;
@@ -260,7 +295,15 @@ void loop() {
   if (online && pageData.token == feedback.token) state.pages = pageData;
   state.connected = online;
   state.held = held;
-  for (int i = 0; i < sliders; ++i) state.position[i] = (position[i] + 5) / 10;
+  if (online && panelToken == feedback.token) {
+    memcpy(state.output, panelOptions.output, sizeof(state.output));
+  }
+  for (int i = 0; i < sliders; ++i) {
+    const int span = panelOptions.high[i] - panelOptions.low[i];
+    int delta = constrain(int(position[i]) - panelOptions.low[i], 0, span);
+    if (panelOptions.invert) delta = span - delta;
+    state.position[i] = (delta * 100 + span / 2) / span;
+  }
   if (displayQueue) xQueueOverwrite(displayQueue, &state);
   delay(5);
 }

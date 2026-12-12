@@ -63,6 +63,14 @@ void drawHeader(Adafruit_ST7789 &tft, const DisplayState &state, const char *tit
   tft.fillRect(0, 0, 320, 24, palette.track);
   tft.setTextSize(1);
   tft.setTextColor(state.style.text);
+  if (state.output[0]) {
+    tft.setCursor(8, 9);
+    tft.print("OUTPUT");
+    tft.setCursor(62, 5);
+    tft.setTextSize(strlen(state.output) <= 21 ? 2 : 1);
+    tft.print(state.output);
+    return;
+  }
   tft.setCursor(8, 9);
   tft.print(title);
   tft.fillCircle(232, 12, 2, state.connected ? green : state.style.accent);
@@ -217,6 +225,7 @@ void runDisplay(void *) {
   uint8_t motionBaseline[sliders] = {};
   int activeSlider = 0, drawnSlider = -1;
   uint32_t focusUntil = 0, lastActivity = millis(), nextFrame = 0;
+  uint32_t lastHeapCheck = 0;
   static AnimatedGIF saver;
   saver.begin();
   bool saverOpen = false;
@@ -225,6 +234,10 @@ void runDisplay(void *) {
     DisplayState state;
     xQueueReceive(displayQueue, &state, portMAX_DELAY);
     const uint32_t now = millis();
+    if (now - lastHeapCheck >= 1000) {
+      minHeapBytes.store(ESP.getMinFreeHeap(), std::memory_order_relaxed);
+      lastHeapCheck = now;
+    }
     const uint8_t flags = state.feedback.displayFlags;
     const bool configured = flags & displayConfigured;
     const uint8_t rotation = configured && (flags & 4) ? 3 : 1;
@@ -233,10 +246,11 @@ void runDisplay(void *) {
     const uint32_t focusMs = (configured ? ((flags >> 3) & 7) : 2) * 1000;
     const bool newSession = state.connected != last.connected ||
                             state.feedback.token != last.feedback.token;
+    const bool outputChanged = strcmp(last.output, state.output) != 0;
     const bool styleChanged = memcmp(&state.style, &last.style, sizeof(state.style)) != 0;
-    if (previousView == 255 || newSession || styleChanged || state.held || last.held != state.held ||
+    if ((outputChanged && state.output[0]) || previousView == 255 || newSession || styleChanged || state.held || last.held != state.held ||
         last.feedback.displayFlags != flags || last.feedback.focus != state.feedback.focus) lastActivity = now;
-    if (previousView == 255 || newSession) {
+    if (previousView == 255 || newSession || state.scaleVersion != last.scaleVersion) {
       memcpy(motionBaseline, state.position, sizeof(motionBaseline));
       focusPending = false;
     } else {
@@ -275,7 +289,7 @@ void runDisplay(void *) {
     const uint32_t idleMs = uint32_t(state.style.idleSeconds) * 1000;
     const uint32_t elapsed = now - lastActivity;
     const uint32_t remaining = elapsed < idleMs ? (idleMs - elapsed + 999) / 1000 : 0;
-    const bool idle = idleMs && !state.held && !focusPending && elapsed >= idleMs;
+    const bool idle = idleMs && !state.output[0] && !state.held && !focusPending && elapsed >= idleMs;
     if (idle) {
       if (!saverOpen) {
         saverOpen = saver.openFLASH(const_cast<uint8_t *>(meterGIF), sizeof(meterGIF), drawSaverLine);
@@ -288,7 +302,12 @@ void runDisplay(void *) {
         if (int32_t(now - nextFrame) >= 0) {
           SaverFrame frame{tft, state.style};
           int delayMs = 0;
+          const uint32_t startUs = micros();
           const int result = saver.playFrame(false, &delayMs, &frame);
+          const uint32_t frameUs = micros() - startUs;
+          if (result >= 0 && frameUs > maxSaverFrameUs.load(std::memory_order_relaxed)) {
+            maxSaverFrameUs.store(frameUs, std::memory_order_relaxed);
+          }
           if (result < 0) {
             saver.close();
             saverOpen = false;
@@ -312,7 +331,7 @@ void runDisplay(void *) {
     }
     saverStatus.store(idleMs ? (0x020000 | (idle ? state.style.idleSeconds : remaining)) : 0, std::memory_order_relaxed);
     const bool redraw = rotated || styleChanged || previousView != view;
-    if (redraw || newSession) {
+    if (redraw || newSession || outputChanged) {
       drawHeader(tft, state, pageTitle[view]);
     }
     if (view == mixerView) {

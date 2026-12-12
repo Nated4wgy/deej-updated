@@ -72,6 +72,13 @@ On the S3, **Display & buttons** lets you choose the Mixer, Slider detail, Conne
 
 Each button can mute a slider or individual target, open an app or website, send Play/Pause, cycle display pages or switch between two Windows playback devices.
 
+### Mixer profiles and calibration (development build)
+
+- In **Mixer**, use **Save as…** to capture slider targets, buttons and display settings. Choose a profile to load it into the editor. **Update** replaces the selected snapshot. **Save changes** applies the edits and writes the profiles to disk. **Revert** discards pending edits.
+- **Volume pickup** is optional and off by default. When enabled, a slider must reach or cross the current Windows level before taking control. Grouped sessions pick up independently. When a single shared level is available, Mixer shows it alongside a different physical position.
+- Under **Device settings → Slider calibration**, move each S3 fader to its stops and use **Set low** and **Set high** for the lower and higher raw readings. Wait for the number to settle before capturing it. Save and check both ends. **Reset** restores the full 0–1000 range. Calibration, pickup and connection settings stay with the controller across profiles.
+- The matching S3 firmware uses the same calibration for the detail view, briefly shows the new Windows playback name and reports GIF timing and free heap in **Diagnostics**. The current firmware can still use the Windows mixer features. [Test checklist](docs/roadmap.md#3-mixer-controls-and-bench-checks).
+
 ## Settings and recovery
 
 Settings writes `config.yaml` alongside the executable. Existing scalar and list slider mappings work, and the app backs up the previous valid config in `config.yaml.bak`. [Settings and running modes](docs/unified-app.md).

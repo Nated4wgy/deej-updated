@@ -19,6 +19,8 @@ type SliderMoveEvent struct {
 	PercentValue float32
 	ReceivedAt   time.Time
 	Snapshot     bool
+	s3Token      uint32
+	raw          uint16
 }
 
 // latestSliders bounds pending work to one value per physical slider, never a FIFO of old movements.
@@ -91,19 +93,23 @@ func (q *latestSliders) take() []SliderMoveEvent {
 }
 
 type SerialStatus struct {
-	Connected    bool      `json:"connected"`
-	Port         string    `json:"port"`
-	Error        string    `json:"error,omitempty"`
-	Positions    []float32 `json:"positions"`
-	LastFrame    time.Time `json:"last_frame"`
-	DeviceID     string    `json:"device_id,omitempty"`
-	Buttons      byte      `json:"buttons,omitempty"`
-	DisplayStyle bool      `json:"display_style,omitempty"`
-	DisplayPages bool      `json:"display_pages,omitempty"`
-	SaverSeconds uint16    `json:"saver_seconds,omitempty"`
-	SaverActive  bool      `json:"saver_active,omitempty"`
-	SaverEnabled bool      `json:"saver_enabled,omitempty"`
-	s3Token      uint32
+	Connected     bool      `json:"connected"`
+	Port          string    `json:"port"`
+	Error         string    `json:"error,omitempty"`
+	RawPositions  []uint16  `json:"raw_positions,omitempty"`
+	MaxSaverUs    uint32    `json:"max_saver_us,omitempty"`
+	MinHeapBytes  uint32    `json:"min_heap_bytes,omitempty"`
+	PanelFeedback bool      `json:"panel_feedback,omitempty"`
+	Positions     []float32 `json:"positions"`
+	LastFrame     time.Time `json:"last_frame"`
+	DeviceID      string    `json:"device_id,omitempty"`
+	Buttons       byte      `json:"buttons,omitempty"`
+	DisplayStyle  bool      `json:"display_style,omitempty"`
+	DisplayPages  bool      `json:"display_pages,omitempty"`
+	SaverSeconds  uint16    `json:"saver_seconds,omitempty"`
+	SaverActive   bool      `json:"saver_active,omitempty"`
+	SaverEnabled  bool      `json:"saver_enabled,omitempty"`
+	s3Token       uint32
 }
 type SerialIO struct {
 	deej    *Deej
@@ -134,6 +140,7 @@ func (s *SerialIO) Status() SerialStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	result := s.status
+	result.RawPositions = append([]uint16(nil), s.status.RawPositions...)
 	result.Positions = append([]float32(nil), s.status.Positions...)
 	return result
 }
@@ -407,8 +414,10 @@ func (s *SerialIO) readConnection(p serial.Port, cfg Settings) error {
 			if next.Controller == s3Controller || next.COMPort != cfg.COMPort || next.BaudRate != cfg.BaudRate {
 				return nil
 			}
+			if cfg.InvertSliders != next.InvertSliders || cfg.VolumePickup != next.VolumePickup || cfg.NoiseReductionLevel != next.NoiseReductionLevel {
+				previous = nil
+			}
 			cfg = next
-			previous = nil
 		default:
 		}
 		n, err := p.Read(buffer)
@@ -425,7 +434,8 @@ func (s *SerialIO) readConnection(p serial.Port, cfg Settings) error {
 			received := time.Now()
 			lastValidFrame = received
 			s.everStreamed = true
-			if len(previous) != len(raw) {
+			first := len(previous) != len(raw)
+			if first {
 				previous = make([]float32, len(raw))
 				for i := range previous {
 					previous[i] = -1
@@ -440,7 +450,7 @@ func (s *SerialIO) readConnection(p serial.Port, cfg Settings) error {
 				positions[id] = value
 				if util.SignificantlyDifferent(previous[id], value, cfg.NoiseReductionLevel) {
 					previous[id] = value
-					s.pending.publish(SliderMoveEvent{SliderID: id, PercentValue: value, ReceivedAt: received})
+					s.pending.publish(SliderMoveEvent{SliderID: id, PercentValue: value, ReceivedAt: received, Snapshot: first && cfg.VolumePickup})
 				}
 			}
 			s.mu.Lock()

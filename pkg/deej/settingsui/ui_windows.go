@@ -98,7 +98,9 @@ func Show(filename, executable, version string) (resultErr error) {
 		Params json.RawMessage `json:"params"`
 	}
 	browser.MessageCallback = func(message string) {
-		if len(message) > 65536 {
+		// Keep this bound in sync with native() in web/app.js. Saved
+		// profiles can exceed the old 64 KiB single-mapping limit.
+		if len(message) > 1<<20 {
 			return
 		}
 		var r request
@@ -120,10 +122,8 @@ func Show(filename, executable, version string) (resultErr error) {
 		case "save":
 			var p saveRequest
 			if err = json.Unmarshal(r.Params, &p); err == nil {
+				// The UI acknowledges only when no edits arrived during the save.
 				value, err = s.save(p)
-				if err == nil {
-					dirty = false
-				}
 			}
 		case "restore":
 			var expected string

@@ -18,6 +18,7 @@ type wcaSessionFinder struct {
 	eventCtx              *ole.GUID
 	mmDeviceEnumerator    *wca.IMMDeviceEnumerator
 	mmNotificationClient  *wca.IMMNotificationClient
+	outputName            string
 	devicesChanged        atomic.Bool
 	refs                  atomic.Int32
 }
@@ -25,6 +26,8 @@ type wcaSessionFinder struct {
 func newSessionFinder(logger *zap.SugaredLogger) (SessionFinder, error) {
 	return &wcaSessionFinder{logger: logger.Named("session_finder"), sessionLogger: logger.Named("sessions"), eventCtx: ole.NewGUID("{1ec920a1-7db8-44ba-9779-e5d28ed9f330}")}, nil
 }
+func (sf *wcaSessionFinder) DefaultOutput() string { return sf.outputName }
+
 func (sf *wcaSessionFinder) GetAllSessions() (sessions []Session, resultErr error) {
 	// COM is initialized by the owning audio worker, not temporarily during enumeration.
 	defer func() {
@@ -45,6 +48,7 @@ func (sf *wcaSessionFinder) GetAllSessions() (sessions []Session, resultErr erro
 			return nil, err
 		}
 	}
+	sf.outputName = ""
 	for _, spec := range []struct {
 		flow uint32
 		key  string
@@ -52,6 +56,9 @@ func (sf *wcaSessionFinder) GetAllSessions() (sessions []Session, resultErr erro
 		var device *wca.IMMDevice
 		if err := sf.mmDeviceEnumerator.GetDefaultAudioEndpoint(spec.flow, wca.EConsole, &device); err != nil {
 			continue
+		}
+		if spec.flow == wca.ERender {
+			sf.outputName, _ = deviceName(device)
 		}
 		s, err := sf.getMasterSession(device, spec.key)
 		if err == nil && spec.flow == wca.ECapture {
@@ -141,6 +148,7 @@ func (sf *wcaSessionFinder) registerDefaultDeviceChangeCallback() error {
 	v.OnDefaultDeviceChanged = syscall.NewCallback(func(this, flow, role, id uintptr) uintptr { sf.devicesChanged.Store(true); return 0 })
 	v.OnPropertyValueChanged = syscall.NewCallback(func(this, id, key uintptr) uintptr { sf.devicesChanged.Store(true); return 0 })
 	if err := sf.mmDeviceEnumerator.RegisterEndpointNotificationCallback(sf.mmNotificationClient); err != nil {
+		sf.mmNotificationClient = nil
 		return err
 	}
 	return nil

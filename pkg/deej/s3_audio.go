@@ -103,6 +103,9 @@ func (m *sessionMap) updateS3Feedback() {
 		}
 	}
 	m.statusMu.Lock()
+	if capturedAt.Before(m.outputUntil) && m.outputToken == m.deej.serial.currentS3Token() {
+		feedback.output = m.status.DefaultOutput
+	}
 	m.lastS3Feedback = capturedAt
 	m.s3Feedback = feedback
 	m.statusMu.Unlock()
@@ -258,7 +261,11 @@ func (m *sessionMap) runButtonActions() {
 			return
 		case job := <-m.buttonActions:
 			if m.buttonPressCurrent(job.press) && m.deej.config.Snapshot().Buttons[job.press.id] == job.action {
-				m.setButtonError(runSystemButtonAction(job.action))
+				err := runSystemButtonAction(job.action)
+				m.setButtonError(err)
+				if err == nil && job.action.Kind == "switch_output" {
+					m.refreshSessions(true)
+				}
 			}
 		}
 	}
