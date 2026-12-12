@@ -158,6 +158,15 @@ dialog::backdrop { background: #14192a66; }
  .display-controls .palette { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }
 .check-field { display: flex; align-items: center; gap: 7px; min-height: 29px; }
+.gif-settings { grid-column: 1 / -1; display: grid; gap: 5px; min-width: 0; }
+.gif-controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#gif-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+#gif-status { overflow-wrap: anywhere; color: var(--accent); }
+#gif-preview { width: 100%; aspect-ratio: 320/172; display: grid; align-items: center; border-radius: 4px; }
+#gif-preview.flipped { transform: rotate(180deg); }
+#gif-canvas { width: 100%; height: auto; image-rendering: pixelated; }
+#preview-actions { margin-top: 7px; flex-wrap: wrap; }
+#gif-details { margin-left: auto; font-variant-numeric: tabular-nums; }
 .timer-state { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .palette-heading { display: flex; justify-content: space-between; align-items: center; }
 .palette { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }

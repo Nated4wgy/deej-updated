@@ -27,6 +27,7 @@ const (
 )
 
 type s3Input struct {
+	saver         saverAck
 	sequence      uint32
 	positions     [s3Sliders]uint16
 	presses       [s3Buttons]byte
@@ -86,6 +87,9 @@ func decodeS3Input(report []byte, token uint32) (s3Input, error) {
 	if input.panelFeedback {
 		input.maxSaverUs = binary.LittleEndian.Uint32(report[29:33])
 		input.minHeapBytes = binary.LittleEndian.Uint32(report[33:37])
+	}
+	if report[25]&8 != 0 {
+		input.saver = saverAck{true, binary.LittleEndian.Uint32(report[37:41]), binary.LittleEndian.Uint16(report[41:43])}
 	}
 	input.displayPages = report[25]&2 != 0
 	if input.displayPages {
@@ -203,6 +207,12 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 	var buffer [s3ReportSize]byte
 	var last, lastHeartbeat, lastStyle, lastPages, connectedAt time.Time
 	var previousStyle, previousFeedback, previousPages [s3ReportSize]byte
+	var upload saverUpload
+	configPath := userConfigFilepath
+	if s.deej.config != nil {
+		configPath = s.deej.config.path
+	}
+	upload.selectFile(configPath, cfg.Display)
 	rescale := false
 	var previous s3Input
 	var lastPositions [s3Sliders]float32
@@ -221,6 +231,7 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 			}
 			rescale = rescale || next.InvertSliders != cfg.InvertSliders || !maps.Equal(cfg.Calibration, next.Calibration) || next.VolumePickup != cfg.VolumePickup
 			cfg = next
+			upload.selectFile(configPath, cfg.Display)
 		default:
 		}
 		now := time.Now()
@@ -269,6 +280,9 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 				lastPages, previousPages = now, pages
 			}
 		}
+		if err := upload.send(p, token, previous.saver, now); err != nil {
+			return err
+		}
 		ok, err := p.read(buffer[:])
 		if err != nil {
 			return fmt.Errorf("read Deej S3 report: %w", err)
@@ -300,6 +314,7 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 		s.mu.Lock()
 		s.status = SerialStatus{Connected: true, Port: "Deej S3", Positions: positions, LastFrame: last,
 			RawPositions: input.positions[:], PanelFeedback: input.panelFeedback,
+			CustomSaver: input.saver.enabled, SaverKey: upload.key, SaverPercent: upload.progress(input.saver), SaverError: upload.problem,
 			MaxSaverUs: input.maxSaverUs, MinHeapBytes: input.minHeapBytes,
 			DeviceID: strings.TrimPrefix(id, "DEEJ-"), Buttons: input.held,
 			DisplayStyle: input.displayStyle, DisplayPages: input.displayPages, SaverSeconds: input.saverSeconds,

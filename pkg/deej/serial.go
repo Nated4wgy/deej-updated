@@ -93,6 +93,10 @@ func (q *latestSliders) take() []SliderMoveEvent {
 }
 
 type SerialStatus struct {
+	CustomSaver   bool      `json:"custom_saver,omitempty"`
+	SaverKey      string    `json:"saver_key,omitempty"`
+	SaverPercent  int       `json:"saver_percent,omitempty"`
+	SaverError    string    `json:"saver_error,omitempty"`
 	Connected     bool      `json:"connected"`
 	Port          string    `json:"port"`
 	Error         string    `json:"error,omitempty"`

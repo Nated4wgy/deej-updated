@@ -18,6 +18,8 @@ const (
 )
 
 type DisplaySettings struct {
+	SaverKey     string            `json:"saver_key,omitempty" yaml:"saver_key,omitempty"`
+	SaverName    string            `json:"saver_name,omitempty" yaml:"saver_name,omitempty"`
 	Theme        DisplayTheme      `json:"theme" yaml:"theme,omitempty"`
 	Screensaver  uint16            `json:"screensaver_seconds" yaml:"screensaver_seconds,omitempty"`
 	View         string            `json:"view" yaml:"view"`
@@ -27,6 +29,9 @@ type DisplaySettings struct {
 }
 
 func (d DisplaySettings) validate() error {
+	if (d.SaverKey != "" && !validSaverKey(d.SaverKey)) || len(d.SaverName) > 1024 || strings.ContainsAny(d.SaverName, "\x00\n\r") {
+		return fmt.Errorf("invalid GIF selection")
+	}
 	switch d.View {
 	case "", "mixer", "detail", "status", "shortcuts", "microphone":
 	default:

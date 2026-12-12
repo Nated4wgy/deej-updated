@@ -20,6 +20,7 @@ config.yaml.bak
 .deej-*
 config.yaml.before-restore
 
+savers/
 node_modules/
 test-results/
 pkg/deej/settingsui/web/dist/

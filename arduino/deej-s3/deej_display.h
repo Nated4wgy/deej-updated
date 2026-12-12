@@ -213,6 +213,37 @@ bool audioDisplayChanged(const DisplayState &a, const DisplayState &b, int id) {
          strcmp(sliderLabel(a, id), sliderLabel(b, id)) != 0;
 }
 
+// Palette entry zero follows the panel background. Only hold the mutex
+// while copying a frame, never during SPI I/O.
+uint16_t drawCustomFrame(Adafruit_ST7789 &tft, const DisplayState &state, size_t &index) {
+  static uint8_t frame[frameBytes];
+  if (xSemaphoreTake(saverLock, pdMS_TO_TICKS(5)) != pdTRUE) return 0;
+  const bool ready = state.animation && state.animation == custom.active();
+  if (ready) {
+    const size_t count = custom.length / frameBytes;
+    memcpy(frame, custom.bytes + (index % count) * frameBytes, frameBytes);
+    index = (index + 1) % count;
+  }
+  xSemaphoreGive(saverLock);
+  if (!ready) return 0;
+
+  uint16_t palette[16] = {state.style.background};
+  for (int i = 1; i < 16; ++i) palette[i] = get16(frame + 2 + i * 2);
+  static uint16_t row[320];
+  tft.startWrite();
+  tft.setAddrWindow(0, 2, 320, 168);
+  for (int y = 0; y < 42; ++y) {
+    for (int x = 0; x < 80; ++x) {
+      const uint8_t packed = frame[34 + y * 40 + x / 2];
+      const uint16_t color = palette[(x & 1) ? (packed & 15) : (packed >> 4)];
+      for (int n = 0; n < 4; ++n) row[x * 4 + n] = color;
+    }
+    for (int n = 0; n < 4; ++n) tft.writePixels(row, 320);
+  }
+  tft.endWrite();
+  return max(80, int(get16(frame)));
+}
+
 void runDisplay(void *) {
   Adafruit_ST7789 tft(&SPI, tftCs, tftDc, tftReset);
   SPI.begin(tftSck, -1, tftMosi, tftCs);
@@ -229,6 +260,7 @@ void runDisplay(void *) {
   static AnimatedGIF saver;
   saver.begin();
   bool saverOpen = false;
+  size_t frameIndex = 0;
   bool focusPending = false, focusFromMotion = false, drawnLiveInput = false;
   for (;;) {
     DisplayState state;
@@ -290,6 +322,32 @@ void runDisplay(void *) {
     const uint32_t elapsed = now - lastActivity;
     const uint32_t remaining = elapsed < idleMs ? (idleMs - elapsed + 999) / 1000 : 0;
     const bool idle = idleMs && !state.output[0] && !state.held && !focusPending && elapsed >= idleMs;
+    if (idle && state.animation) {
+      if (saverOpen) {
+        saver.close();
+        saverOpen = false;
+      }
+      if (previousView != saverView || last.animation != state.animation || styleChanged || rotated) {
+        tft.fillScreen(state.style.background);
+        frameIndex = 0;
+        nextFrame = now;
+      }
+      if (int32_t(now - nextFrame) >= 0) {
+        const uint32_t startUs = micros();
+        const uint16_t delayMs = drawCustomFrame(tft, state, frameIndex);
+        const uint32_t frameUs = micros() - startUs;
+        if (delayMs && frameUs > maxSaverFrameUs.load(std::memory_order_relaxed)) {
+          maxSaverFrameUs.store(frameUs, std::memory_order_relaxed);
+        }
+        nextFrame = now + delayMs;
+      }
+      last = state;
+      previousView = saverView;
+      previousRotation = rotation;
+      saverStatus.store(0x030000, std::memory_order_relaxed);
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
     if (idle) {
       if (!saverOpen) {
         saverOpen = saver.openFLASH(const_cast<uint8_t *>(meterGIF), sizeof(meterGIF), drawSaverLine);

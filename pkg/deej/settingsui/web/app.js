@@ -12,7 +12,7 @@ function native(method, params=null) {
   const timeout = setTimeout(() => {
    pending.delete(id);
    reject(new Error('Deej did not respond. Please reopen the window.'));
-  }, method==='browse_app' ? 300000 : 10000);
+  }, method.startsWith('browse_') ? 300000 : 10000);
   pending.set(id,{resolve,reject,timeout});
   window.chrome.webview.postMessage(message);
  });
@@ -32,7 +32,7 @@ function showError(error){$('notice').textContent=error.message||String(error);$
 function clearError(){$('notice').hidden=true;}
 function footer(title,detail){$('save-title').textContent=title;$('save-detail').textContent=detail;}
 function markDirty(value=true){if(!model)return;if(value)editNumber++;renderProfiles();const changed=dirty!==value;dirty=value;$('save').disabled=!dirty||saving;$('revert').disabled=!dirty||saving;$('save-dot').className='dot '+(dirty?'unsaved':'saved');if(changed)native('dirty',dirty).catch(showError);if(dirty)footer('Unsaved changes','The mixer is using the saved settings.');}
-function page(name){if(name==='device')renderCalibration();document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('[data-page]').forEach(el=>{el.classList.toggle('active',el.dataset.page===name);if(el.dataset.page===name)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});document.querySelector('main').scrollTop=0;}
+function page(name){if(name!=='s3' && gifPlaying)showGIF(false);if(name==='device')renderCalibration();document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('[data-page]').forEach(el=>{el.classList.toggle('active',el.dataset.page===name);if(el.dataset.page===name)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});document.querySelector('main').scrollTop=0;}
 document.querySelectorAll('[data-page]').forEach(button=>button.addEventListener('click',()=>page(button.dataset.page)));
 const panel = {name:'GMT147SPI', width:320, height:172, shortcutLength:12};
 let profileIndex = -1;
@@ -258,6 +258,7 @@ function updateS3Status(serial = {}) {
  }
  $('s3-inactive').hidden = !$('s3-inactive').textContent;
  updateScreensaverTimer(serial);
+ updateGIFStatus(serial);
 }
 function updateScreensaverTimer(serial) {
  const timer = $('display-timer-status');
@@ -285,7 +286,135 @@ $('display-reset').addEventListener('click', () => {
 });
 $('display-idle').addEventListener('input', () => {
  model.display.screensaver_seconds = Number($('display-idle').value);
+ updateGIFStatus(lastStatus?.serial);
  markDirty();
+});
+
+// Preview the packed panel frames, including its palette, padding and timing.
+const gifFrameSize = 1714;
+let gifData = null, gifPlaying = false, gifPaused = false, gifTimer = 0;
+let gifFrame = 0, gifIssue = '', gifLoad = 0;
+function updateGIFStatus(serial = {}) {
+ const display = model.display;
+ const status = $('gif-status');
+ let text = gifIssue;
+ if (display.saver_key && !text) {
+  if (!display.screensaver_seconds) text = 'Set a delay above zero to enable the GIF.';
+  else if (model.controller !== 'esp32s3' || !live || !serial.connected) text = 'The GIF will transfer when the S3 connects.';
+  else if (!serial.custom_saver) text = 'Update the S3 firmware for custom GIFs. The panel will use built-in meters until then.';
+  else if (serial.saver_key !== display.saver_key) text = 'Save changes to send this GIF to the panel.';
+  else if (serial.saver_error) text = serial.saver_error;
+  else text = serial.saver_percent === 100 ? 'GIF ready on panel' : 'Sending GIF · '+(serial.saver_percent || 0)+'%';
+ }
+ status.hidden = !text;
+ if (status.textContent !== text) status.textContent = text;
+}
+function drawGIFFrame() {
+ if (!gifData) return;
+ const preview = $('gif-preview');
+ preview.classList.toggle('flipped',model.display.flip);
+ preview.style.backgroundColor = model.display.theme.background;
+ const context = $('gif-canvas').getContext('2d');
+ const pixels = context.createImageData(80,42);
+ const base = gifFrame * gifFrameSize;
+ for (let i=0;i<80*42;i++) {
+  const pair = gifData.getUint8(base + 34 + (i>>1));
+  const index = (i & 1) ? pair & 15 : pair >> 4;
+  if (!index) continue;
+  const rgb = gifData.getUint16(base + 2 + index*2,true);
+  pixels.data.set([(rgb>>11)*255/31,((rgb>>5)&63)*255/63,(rgb&31)*255/31,255], i*4);
+ }
+ context.putImageData(pixels,0,0);
+}
+function playGIF() {
+ clearTimeout(gifTimer);
+ if (!gifPlaying || !gifData) return;
+ drawGIFFrame();
+ if (gifPaused || gifData.byteLength === gifFrameSize) return;
+ const delay = gifData.getUint16(gifFrame*gifFrameSize,true);
+ gifTimer = setTimeout(() => {
+  gifFrame = (gifFrame+1) % (gifData.byteLength/gifFrameSize);
+  playGIF();
+ }, Math.max(80,delay));
+}
+function showGIF(show) {
+ gifPlaying = !!(show && gifData);
+ gifFrame = 0;
+ gifPaused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+ $('lcd').hidden = gifPlaying;
+ $('gif-preview').hidden = !gifPlaying;
+ $('toggle-gif').textContent = gifPlaying ? 'Show display' : 'Preview GIF';
+ $('pause-gif').hidden = !gifPlaying || gifData.byteLength === gifFrameSize;
+ $('pause-gif').textContent = gifPaused ? 'Play' : 'Pause';
+ document.querySelector('.preview-controls').hidden = gifPlaying;
+ playGIF();
+}
+async function loadGIFPreview(imported=null) {
+ const request = ++gifLoad;
+ gifIssue = '';
+ gifData = null;
+ showGIF(false);
+ $('preview-actions').hidden = true;
+ const key = model.display.saver_key;
+ const name = key ? model.display.saver_name || 'Custom GIF' : 'Built-in meters';
+ $('gif-name').textContent = name;
+ $('gif-name').title = name;
+ $('reset-gif').hidden = !key;
+ updateGIFStatus(lastStatus?.serial);
+ if (!key) return;
+ try {
+  const encoded = imported || await native('preview_gif',key);
+  if (request !== gifLoad) return;
+  const bytes = Uint8Array.from(atob(encoded), c=>c.charCodeAt(0));
+  if (!bytes.length || bytes.length % gifFrameSize || bytes.length > gifFrameSize*36) throw new Error('Invalid GIF preview');
+  gifData = new DataView(bytes.buffer);
+  let duration = 0;
+  for (let i=0;i<bytes.length;i+=gifFrameSize) duration += gifData.getUint16(i,true);
+  const frames = bytes.length / gifFrameSize;
+  $('gif-details').textContent = frames+' frame'+(frames===1?'':'s')+' · '+(duration/1000).toFixed(1)+' s';
+  $('preview-actions').hidden = false;
+  if (imported) showGIF(true);
+ } catch (error) {
+  if (request !== gifLoad) return;
+  gifIssue = error.message;
+  updateGIFStatus(lastStatus?.serial);
+ }
+}
+$('toggle-gif').addEventListener('click',()=>showGIF(!gifPlaying));
+$('pause-gif').addEventListener('click',()=>{
+ gifPaused = !gifPaused;
+ $('pause-gif').textContent = gifPaused ? 'Play' : 'Pause';
+ playGIF();
+});
+$('choose-gif').addEventListener('click',async () => {
+ if (pickingApplication) return;
+ const display = model.display;
+ pickingApplication = true;
+ $('choose-gif').disabled = true;
+ try {
+  const imported = await native('browse_gif');
+  if (!imported || display!==model.display) return;
+  clearError();
+  display.saver_key = imported.key;
+  display.saver_name = imported.name;
+  if (!display.screensaver_seconds) {
+   display.screensaver_seconds = 30;
+   $('display-idle').value = '30';
+  }
+  markDirty();
+  await loadGIFPreview(imported.data);
+ } catch(error) {showError(error);}
+ finally {
+  pickingApplication = false;
+  $('choose-gif').disabled = false;
+ }
+});
+$('reset-gif').addEventListener('click',()=>{
+ delete model.display.saver_key;
+ delete model.display.saver_name;
+ clearError();
+ markDirty();
+ loadGIFPreview();
 });
 
 const defaultDisplay = () => ({view:'mixer', flip:false, focus_seconds:2, labels:Array(5).fill('')});
@@ -304,6 +433,7 @@ function screenLabel(id) {
  return Array.from(name, char => /^[ -~]$/.test(char) ? char : '?').slice(0,10).join('');
 }
 function renderPreview() {
+ if (gifPlaying) drawGIFFrame();
  const panel = $('lcd');
  const channel = Number($('preview-channel').value);
  const view = previewFocus ? 'detail' : (model.display.view || 'mixer');
@@ -349,6 +479,7 @@ function updateShortcutPreview() {
  if (model.display.view === 'shortcuts') renderPreview();
 }
 function renderDisplaySettings() {
+ loadGIFPreview();
  updateS3Status(lastStatus?.serial);
  $('preview-slider').value = previewValues[0];
  $('display-idle').value = String(model.display.screensaver_seconds);
@@ -507,6 +638,7 @@ function endPreviewFocus() {
 }
 $('calibration').addEventListener('toggle', renderCalibration);
 $('display-view').addEventListener('change', () => {
+ showGIF(false);
  model.display.view = $('display-view').value;
  endPreviewFocus();
  renderPreview();

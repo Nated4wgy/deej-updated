@@ -4,6 +4,8 @@ Notable user-facing changes to the Windows 11 edition of deej.
 
 ## Unreleased
 
+- Added custom GIF import, converted playback preview, automatic transfer to compatible S3 firmware, and a bundled Dusk animation.
+
 - Added named mixer profiles, optional volume pickup and independent endpoint calibration for five S3 sliders.
 - Updated Mixer and Display & buttons with compact assignments, Windows levels and playback device feedback.
 - Added calibrated panel readouts, temporary output names and GIF timing and memory diagnostics on compatible firmware.

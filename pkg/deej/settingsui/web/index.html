@@ -75,7 +75,15 @@
     <input id="display-idle" type="number" min="0" max="600" step="1" required aria-describedby="display-idle-help">
     <small id="display-idle-help">0 = off</small>
    </label>
-   <p class="timer-state" id="display-timer-status" hidden></p>
+   <div class="gif-settings">
+    <div class="gif-controls">
+     <button type="button" id="choose-gif" class="secondary">Choose GIF…</button>
+     <span id="gif-name">Built-in meters</span>
+     <button type="button" id="reset-gif" class="text-button" hidden>Use built-in</button>
+    </div>
+    <div class="timer-state" id="display-timer-status" hidden></div>
+    <div class="timer-state" id="gif-status" role="status" hidden></div>
+   </div>
    <div class="palette-heading"><h3>Panel colours</h3><button type="button" class="text-button" id="display-reset">Reset colours</button></div>
    <div class="palette">
     <div class="color-field">
@@ -100,6 +108,14 @@
   <div class="preview-area">
    <div class="preview-heading"><h3>Preview</h3><span id="panel-model"></span></div>
    <div class="lcd" id="lcd" role="group" aria-label="Display preview"></div>
+   <div id="gif-preview" hidden>
+    <canvas width="80" height="42" id="gif-canvas" aria-label="Converted GIF preview"></canvas>
+   </div>
+   <div class="gif-controls" id="preview-actions" hidden>
+    <button type="button" id="toggle-gif" class="secondary">Preview GIF</button>
+    <button type="button" id="pause-gif" class="text-button" hidden>Pause</button>
+    <small id="gif-details"></small>
+   </div>
    <div class="preview-controls"><label>Try slider<input id="preview-slider" type="range" min="0" max="100" value="64"></label><label>Channel<select id="preview-channel"></select></label></div>
   </div>
   <div class="display-labels"><h3>Screen labels</h3><div id="display-labels"></div></div>

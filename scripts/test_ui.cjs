@@ -14,10 +14,12 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
    window.fixture={settings:{slider_mapping:{0:['master'],1:['discord.exe']},com_port:'COM4',baud_rate:9600,invert_sliders:false,noise_reduction:'default'},revision:'initial',startup:false,ports:['COM4','COM7'],outputs:[{id:'speaker-id',name:'Speakers',available:true},{id:'headphones-id',name:'Headphones',available:true}],filename:'C:/Deej/config.yaml',version:'test-preview',has_backup:true,live:true,saved:null,conflict:false};
    window.chrome={webview:{postMessage:message=>{const req=JSON.parse(message);const f=window.fixture;let result=null,error='';switch(req.method){
     case 'initial':result={settings:structuredClone(f.settings),revision:f.revision,startup:f.startup,ports:f.ports,audio_outputs:f.outputs,filename:f.filename,version:f.version,has_backup:f.has_backup};break;
-    case 'status':result={live:f.live,status:{serial:{connected:true,port:f.settings.controller==='esp32s3'?'Deej S3':'COM4',device_id:f.settings.controller==='esp32s3'?'TEST-S3':'',display_style:f.settings.controller==='esp32s3',display_pages:f.settings.controller==='esp32s3',saver_enabled:true,saver_seconds:25,positions:[.3,.5,.8,0,1],raw_positions:f.raw||[87,500,800,0,1000],panel_feedback:true,max_saver_us:12456,min_heap_bytes:102400,last_frame:new Date().toISOString()},audio:{default_output:f.output||'Speakers',windows_levels:[67,50,255,0,100],targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
+    case 'status':result={live:f.live,status:{serial:{connected:true,port:f.settings.controller==='esp32s3'?'Deej S3':'COM4',device_id:f.settings.controller==='esp32s3'?'TEST-S3':'',display_style:f.settings.controller==='esp32s3',display_pages:f.settings.controller==='esp32s3',saver_enabled:true,saver_seconds:25,positions:[.3,.5,.8,0,1],raw_positions:f.raw||[87,500,800,0,1000],panel_feedback:true,custom_saver:!!f.supportsGIF,saver_key:f.settings.display?.saver_key,saver_percent:f.progress||0,max_saver_us:12456,min_heap_bytes:102400,last_frame:new Date().toISOString()},audio:{default_output:f.output||'Speakers',windows_levels:[67,50,255,0,100],targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
     case 'save':if(f.conflict){error='settings changed outside this window';break;}f.saved=structuredClone(req.params);f.settings=structuredClone(req.params.settings);f.startup=req.params.startup;f.revision='saved';result=f.revision;break;
     case 'ports':result=f.ports;break;
     case 'audio_outputs':result=f.outputs;break;
+    case 'browse_gif':result=f.importGIF;break;
+    case 'preview_gif':result=f.importGIF.data;break;
     case 'browse_app':result='C:/Tools/player.exe';break;
     case 'restore':f.settings.slider_mapping={0:['master']};f.revision='restored';break;
    }const finish=()=>window.deejReceive({id:req.id,result,error});if(req.method==='save'&&f.delaySave)f.finishSave=finish;else queueMicrotask(finish);}}};
@@ -173,6 +175,54 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   }
   await page.locator('[data-page="diagnostics"]').click();
   await page.locator('#panel-timing').filter({hasText:'12.5 ms'}).filter({hasText:'100 KiB'}).waitFor();
+  await page.locator('[data-page="s3"]').click();
+  await page.locator('#choose-gif').click();
+  assert.ok(await page.locator('#reset-gif').isHidden(),'cancel changed the GIF');
+  await page.evaluate(()=>{
+   const data=new Uint8Array(1714*2);
+   for(const start of [0,1714]){
+    data[start]=200;
+    data[start+5]=248;
+    data.fill(17,start+34,start+1714);
+   }
+   window.fixture.importGIF={key:'a'.repeat(64),name:'Dusk.gif',data:btoa(String.fromCharCode(...data))};
+  });
+  await page.locator('#display-idle').fill('0');
+  await page.locator('#choose-gif').click();
+  await page.locator('#gif-preview').waitFor();
+  assert.equal(await page.locator('#display-idle').inputValue(),'30');
+  assert.equal(await page.locator('#gif-name').textContent(),'Dusk.gif');
+  await page.locator('#gif-status').filter({hasText:'Update the S3 firmware'}).waitFor();
+  const pixel=await page.locator('#gif-canvas').evaluate(el=>Array.from(el.getContext('2d').getImageData(0,0,1,1).data));
+  assert.deepEqual(pixel,[255,0,0,255]);
+  await page.locator('#pause-gif').click();
+  assert.equal(await page.locator('#pause-gif').textContent(),'Play');
+  await page.locator('#display-flip').check();
+  assert.equal(await page.locator('#gif-preview.flipped').count(),1);
+  await page.locator('#display-flip').uncheck();
+  await page.evaluate(()=>window.fixture.supportsGIF=true);
+  await page.locator('#gif-status').filter({hasText:'Save changes'}).waitFor();
+  await page.locator('#save').click();
+  await page.evaluate(()=>window.fixture.progress=42);
+  await page.locator('#gif-status').filter({hasText:'42%'}).waitFor();
+  await page.evaluate(()=>window.fixture.progress=100);
+  await page.locator('#gif-status').filter({hasText:'ready on panel'}).waitFor();
+  assert.equal(await page.evaluate(()=>window.fixture.saved.settings.display.saver_key),'a'.repeat(64));
+  await page.locator('#reset-gif').click();
+  assert.equal(await page.locator('#gif-name').textContent(),'Built-in meters');
+  await page.locator('#revert').click();
+  await page.locator('#confirm-yes').click();
+  await page.locator('#toggle-gif').click();
+  await page.locator('#gif-preview').waitFor();
+  if(process.env.UI_GIF_DATA && process.env.UI_SCREENSHOT_DIR) {
+   const data=(await fs.readFile(process.env.UI_GIF_DATA)).toString('base64');
+   await page.evaluate(data=>window.fixture.importGIF.data=data,data);
+   await page.locator('#choose-gif').click();
+   await page.locator('#gif-details').filter({hasText:'36 frames'}).waitFor();
+   await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'custom-gif.png')});
+  }
+  await page.locator('#toggle-gif').click();
+  await page.locator('#lcd').waitFor();
   const cdp=await page.context().newCDPSession(page);
   for(const scale of [1.25,1.5]){
    await cdp.send('Emulation.setDeviceMetricsOverride',{width:Math.floor(1180/scale),height:Math.floor(850/scale),deviceScaleFactor:scale,mobile:false});
@@ -193,6 +243,6 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.locator('#theme').click();
   assert.deepEqual(errors,[]);
   if(process.env.UI_SCREENSHOT_DIR){await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});await page.setViewportSize({width:1180,height:850});await page.evaluate(()=>{window.fixture.live=false;window.fixture.conflict=false;});await page.waitForFunction(()=>document.querySelector('#engine-state').textContent==='Mixer offline');await page.waitForFunction(()=>Array.from(document.querySelectorAll('.meter-fill')).every(el=>parseFloat(getComputedStyle(el).width)<0.1));await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-dark.png')});await page.getByRole('button',{name:'Light mode',exact:true}).click();await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-light.png')});}
-  console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, panel colours, screensaver settings, display preview, button assignments, device settings, safe text rendering, conflicts, revert, responsive layout, profiles, pickup, endpoint capture, reconnect, pending saves and 125/150% scaling.');
+  console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, panel colours, screensaver settings, display preview, button assignments, device settings, safe text rendering, conflicts, revert, responsive layout, profiles, pickup, endpoint capture, reconnect, pending saves, custom GIF preview, fallback, transfer status and 125/150% scaling.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -4,6 +4,7 @@
 #include <Adafruit_ST7789.h>
 #include <AnimatedGIF.h>
 #include "saver_gif.h"
+#include "custom_saver.h"
 #include <SPI.h>
 #include <USB.h>
 #include <USBHID.h>
@@ -69,6 +70,7 @@ struct PageReport {
 };
 
 struct DisplayState {
+  uint32_t animation = 0;
   char output[27] = {};
   uint32_t scaleVersion = 0;
   DisplayStyle style;
@@ -96,7 +98,10 @@ USBHID hid;
 QueueHandle_t feedbackQueue;
 QueueHandle_t displayQueue;
 QueueHandle_t styleQueue;
-QueueHandle_t pageQueue;
+QueueHandle_t pageQueue, saverQueue;
+SemaphoreHandle_t saverLock;
+CustomSaver custom;
+uint32_t saverToken = 0;
 std::atomic<uint32_t> saverStatus{0};
 std::atomic<uint32_t> maxSaverFrameUs{0}, minHeapBytes{0};
 
@@ -109,6 +114,12 @@ class ControllerHID : public USBHIDDevice {
 
   void _onOutput(uint8_t id, const uint8_t *data, uint16_t len) override {
     if (id != outputId || len != payloadSize) return;
+    if (data[0] == 4 && saverQueue && saverLock) {
+      SaverChunk chunk{get32(data + 1), get32(data + 5), get16(data + 9), get16(data + 11), {}};
+      memcpy(chunk.data, data + 13, chunkBytes);
+      xQueueOverwrite(saverQueue, &chunk);
+      return;
+    }
     if (data[0] == 2 && styleQueue) {
       StyleReport next;
       next.token = get32(data + 1);
@@ -213,14 +224,18 @@ void sendInput(uint32_t now, uint8_t held) {
   }
   for (int i = 0; i < buttons; ++i) packet[19 + i] = button[i].count;
   packet[23] = held;
-  packet[24] = 7;  // Style, pages/timer, calibrated positions and output name.
+  packet[24] = (saverQueue && saverLock) ? 15 : 7;  // Bit 3 advertises custom animation support.
   const uint32_t timer = saverStatus.load(std::memory_order_relaxed);
   packet[25] = timer;
   packet[26] = timer >> 8;
   packet[27] = timer >> 16;
   put32(packet + 28, maxSaverFrameUs.load(std::memory_order_relaxed));
   put32(packet + 32, minHeapBytes.load(std::memory_order_relaxed));
-  bool changed = memcmp(packet + 19, sent + 19, 5) != 0 || get32(sent + 1) != feedback.token;
+  put32(packet + 36, custom.id);
+  packet[40] = custom.received;
+  packet[41] = custom.received >> 8;
+  bool changed = memcmp(packet + 19, sent + 19, 5) != 0 || get32(sent + 1) != feedback.token ||
+                 memcmp(packet + 36, sent + 36, 6) != 0;
   for (int i = 0; i < sliders; ++i) {
     int previous = sent[9 + i * 2] | (sent[10 + i * 2] << 8);
     changed |= abs(previous - int(position[i])) >= 3 ||
@@ -248,6 +263,8 @@ void setup() {
   displayQueue = xQueueCreate(1, sizeof(DisplayState));
   styleQueue = xQueueCreate(1, sizeof(StyleReport));
   pageQueue = xQueueCreate(1, sizeof(PageReport));
+  saverQueue = xQueueCreate(1, sizeof(SaverChunk));
+  saverLock = xSemaphoreCreateMutex();
   if (displayQueue) xTaskCreate(runDisplay, "display", 4096, nullptr, 1, nullptr);
   if (!feedbackQueue) return;
 
@@ -273,6 +290,16 @@ void loop() {
     button[i].scan(digitalRead(buttonPins[i]) == LOW, now, online);
     if (button[i].pressed) held |= 1 << i;
   }
+  // One bounded chunk per scan. A missing acknowledgement is retried by the host.
+  if (online && saverQueue && saverLock && xSemaphoreTake(saverLock, 0) == pdTRUE) {
+    if (saverToken != feedback.token) {
+      saverToken = feedback.token;
+      custom.clear();
+    }
+    SaverChunk chunk;
+    if (xQueueReceive(saverQueue, &chunk, 0) && chunk.token == saverToken) custom.append(chunk);
+    xSemaphoreGive(saverLock);
+  }
   if (online) sendInput(now, held);
   StyleReport nextStyle;
   if (styleQueue && xQueueReceive(styleQueue, &nextStyle, 0) && online && nextStyle.token == feedback.token) {
@@ -286,6 +313,7 @@ void loop() {
 
   DisplayState state;
   state.feedback = feedback;
+  state.animation = custom.active();
   state.style = displayStyle;
   state.scaleVersion = scaleVersion;
   PageReport nextPage;

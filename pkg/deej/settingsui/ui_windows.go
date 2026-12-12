@@ -137,6 +137,18 @@ func Show(filename, executable, version string) (resultErr error) {
 			value, err = serial.GetPortsList()
 		case "audio_outputs":
 			value, err = deej.ListAudioOutputs()
+		case "browse_gif":
+			dialog := walk.FileDialog{Title: "Choose a GIF screensaver", Filter: "GIF images (*.gif)|*.gif"}
+			var selected bool
+			selected, err = dialog.ShowOpen(mw)
+			if selected && err == nil {
+				value, err = importGIF(s.filename, dialog.FilePath)
+			}
+		case "preview_gif":
+			var key string
+			if err = json.Unmarshal(r.Params, &key); err == nil {
+				value, err = deej.ReadSaver(s.filename, key)
+			}
 		case "browse_app":
 			dialog := walk.FileDialog{
 				Title:  "Choose an application",

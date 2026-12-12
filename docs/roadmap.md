@@ -24,7 +24,7 @@ Try the Windows build first with the current firmware. Keep a copy of the origin
 | Per-slider calibration | With playback stopped, capture both endpoints of one slider, save and verify 0%, midpoint and 100%. Repeat for all five. Check the detail screen after updating firmware. |
 | Named profiles | Store a baseline with **Save as…** and **Save changes**. Change a mapping, a button and the theme, then store a second profile. Switch back with one playback device unplugged. Check both profiles after reopening Settings. |
 | Output feedback | Switch both ways. Confirm the Windows default in Settings and the name in the panel header. Unplug USB, reconnect, then repeat. A stale output name should never replay. |
-| Custom idle animation | Run the built-in GIF and check **Diagnostics** for slowest frame time and minimum free heap. Check response while waking the screen. Use those measurements to choose import limits before adding uploads. |
+| Custom idle animation | Try Dusk.gif with a 5-second timer. Check the upload reaches 100%, compare the preview to the panel, wake with a slider and button, then reconnect mid-upload. Check Diagnostics for frame time and minimum free heap. Restore the meters with Use built-in. |
 
 Repeat the short sleep, reset with a button held, USB port change and overnight wake checks on this build. Record results separately from the v1.1.1 baseline.
 

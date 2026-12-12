@@ -68,7 +68,9 @@ The final V6 OpenSCAD source includes the font and outputs for the lid, letterin
 
 Map a slider to master volume, the microphone, Windows sounds, one or more apps, the foreground app or unmapped audio sessions. The mixer shows live positions. Use the Diagnostics page for connection details and recent audio-apply timing.
 
-On the S3, **Display & buttons** lets you choose the Mixer, Slider detail, Connection status, Shortcuts or Microphone page. You can set colours and labels, flip the panel 180°, choose how long slider detail stays up, and set the idle timer for the built-in GIF screensaver.
+On the S3, **Display & buttons** lets you choose the Mixer, Slider detail, Connection status, Shortcuts or Microphone page. You can set colours and labels, flip the panel 180°, choose how long slider detail stays up, and set the idle timer for the GIF screensaver.
+
+In the development build, use **Display & buttons → Choose GIF…** to preview your own animation. Try [Dusk.gif](assets/Dusk.gif), set the delay and select **Save changes**. Custom playback needs matching firmware. Copy the **savers** folder with your configuration when moving the app. [GIF limits and storage](docs/esp32s3.md#custom-gifs).
 
 Each button can mute a slider or individual target, open an app or website, send Play/Pause, cycle display pages or switch between two Windows playback devices.
 
