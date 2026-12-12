@@ -24,20 +24,22 @@ const (
 )
 
 type AudioStatus struct {
-	DefaultOutput     string   `json:"default_output,omitempty"`
-	WindowsLevels     []int    `json:"windows_levels,omitempty"`
-	Targets           []string `json:"targets"`
-	Error             string   `json:"error,omitempty"`
-	ConfigRevision    string   `json:"config_revision"`
-	ConfigError       string   `json:"config_error,omitempty"`
-	EffectiveSettings Settings `json:"effective_settings"`
-	LastApplyMS       float64  `json:"last_apply_ms"`
-	P95ApplyMS        float64  `json:"p95_apply_ms"`
-	MaxApplyMS        float64  `json:"max_apply_ms"`
-	LastDiscoveryMS   float64  `json:"last_discovery_ms"`
-	ButtonError       string   `json:"button_error,omitempty"`
+	Panel             PanelState `json:"panel"`
+	DefaultOutput     string     `json:"default_output,omitempty"`
+	WindowsLevels     []int      `json:"windows_levels,omitempty"`
+	Targets           []string   `json:"targets"`
+	Error             string     `json:"error,omitempty"`
+	ConfigRevision    string     `json:"config_revision"`
+	ConfigError       string     `json:"config_error,omitempty"`
+	EffectiveSettings Settings   `json:"effective_settings"`
+	LastApplyMS       float64    `json:"last_apply_ms"`
+	P95ApplyMS        float64    `json:"p95_apply_ms"`
+	MaxApplyMS        float64    `json:"max_apply_ms"`
+	LastDiscoveryMS   float64    `json:"last_discovery_ms"`
+	ButtonError       string     `json:"button_error,omitempty"`
 }
 type sessionMap struct {
+	panel             panelBridge
 	foreground        func() ([]string, error)
 	foregroundTargets map[int][]string
 	deej              *Deej
@@ -106,6 +108,7 @@ func (m *sessionMap) run(ready chan<- error) {
 	defer uninitializeAudioThread()
 	defer m.sessionFinder.Release()
 	defer m.clear()
+	defer m.panel.close()
 	m.loadConfig()
 	m.discover()
 	go m.runButtonActions()
@@ -142,6 +145,7 @@ func (m *sessionMap) run(ready chan<- error) {
 			}
 			m.handleS3Buttons(m.deej.serial.pending.takeButtons())
 		case <-ticker.C:
+			m.panel.poll(m)
 			if m.config.Controller == s3Controller {
 				if time.Since(m.lastS3Feedback) >= 250*time.Millisecond {
 					m.updateS3Feedback()
@@ -165,8 +169,12 @@ func (m *sessionMap) run(ready chan<- error) {
 	}
 }
 func (m *sessionMap) loadConfig() bool {
-	previous, first := m.config, m.configRevision == ""
+	previous, revision := m.config, m.configRevision
+	first := revision == ""
 	m.config, m.configRevision, _ = m.deej.config.SnapshotState()
+	if first || revision != m.configRevision {
+		m.panel.reset(m)
+	}
 	mappingChanged := !maps.EqualFunc(previous.SliderMapping, m.config.SliderMapping, slices.Equal[[]string])
 	sourceChanged := previous.Controller != m.config.Controller || previous.COMPort != m.config.COMPort || previous.BaudRate != m.config.BaudRate
 	if sourceChanged {

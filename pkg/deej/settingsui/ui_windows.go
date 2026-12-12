@@ -97,6 +97,8 @@ func Show(filename, executable, version string) (resultErr error) {
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
 	}
+	var levels deej.PanelReader
+	defer levels.Close()
 	browser.MessageCallback = func(message string) {
 		// Keep this bound in sync with native() in web/app.js. Saved
 		// profiles can exceed the old 64 KiB single-mapping limit.
@@ -119,6 +121,20 @@ func Show(filename, executable, version string) (resultErr error) {
 				win.SetForegroundWindow(mw.Handle())
 			}
 			value, err = s.status()
+		case "levels":
+			var token string
+			if err = json.Unmarshal(r.Params, &token); err == nil {
+				value = levels.Latest(token)
+			}
+		case "panel":
+			var p struct {
+				Token string
+				ID    int
+			}
+			p.ID = -1
+			if err = json.Unmarshal(r.Params, &p); err == nil {
+				err = deej.SignalPanel(p.Token, p.ID)
+			}
 		case "save":
 			var p saveRequest
 			if err = json.Unmarshal(r.Params, &p); err == nil {

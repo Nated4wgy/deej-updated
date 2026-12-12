@@ -22,6 +22,7 @@ type wcaSession struct {
 	pid         uint32
 	processName string
 
+	peak    *endpointPeakMeter
 	control *wca.IAudioSessionControl2
 	volume  *wca.ISimpleAudioVolume
 
@@ -147,6 +148,9 @@ func (s *wcaSession) SetMute(mute bool) error {
 func (s *wcaSession) Release() {
 	s.logger.Debug("Releasing audio session")
 
+	if s.peak != nil {
+		(*ole.IUnknown)(unsafe.Pointer(s.peak)).Release()
+	}
 	s.volume.Release()
 	s.control.Release()
 }
@@ -187,11 +191,15 @@ func (s *masterSession) ReadVolume() (float32, error) {
 }
 
 func (s *masterSession) ReadPeak() (float32, error) {
-	if s.peak == nil {
-		return 0, errors.New("microphone peak meter unavailable")
+	return readPeak(s.peak)
+}
+func (s *wcaSession) ReadPeak() (float32, error) { return readPeak(s.peak) }
+func readPeak(meter *endpointPeakMeter) (float32, error) {
+	if meter == nil {
+		return 0, errors.New("peak meter unavailable")
 	}
 	var peak float32
-	hr, _, _ := syscall.SyscallN(s.peak.vtable.getPeakValue, uintptr(unsafe.Pointer(s.peak)), uintptr(unsafe.Pointer(&peak)))
+	hr, _, _ := syscall.SyscallN(meter.vtable.getPeakValue, uintptr(unsafe.Pointer(meter)), uintptr(unsafe.Pointer(&peak)))
 	if int32(hr) < 0 {
 		return 0, ole.NewError(hr)
 	}

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Deej</title><style>/*STYLE*/</style></head>
-<body>
+<body class="front">
 <svg class="symbols" aria-hidden="true"><defs>
 <symbol id="sliders" viewBox="0 0 24 24"><path d="M5 3v8m0 4v6M12 3v3m0 4v11M19 3v12m0 4v2M2 11h6M9 6h6m1 9h6"/></symbol>
 <symbol id="plug" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0zm6 10v4"/></symbol>
@@ -22,7 +22,20 @@
  <div class="sidebar-bottom"><div class="engine-state"><span class="dot" id="engine-dot"></span><span id="engine-state">Checking mixer</span></div><span class="version" id="version">Deej</span></div>
 </aside>
 <div class="workspace">
-<header><button type="button" class="theme-button" id="theme"><svg><use href="#moon"/></svg><span>Dark mode</span></button></header>
+<div id="face">
+ <div class="face-top">
+  <div class="wordmark">deej<i></i></div>
+  <strong id="unit">Deej S3</strong><span id="panel-link">Starting</span>
+  <button id="panel-start" hidden>Start mixer</button>
+  <select id="panel-profile" aria-label="Mixer profile"></select>
+  <button id="edit-mixer" title="Settings" aria-label="Open settings"><svg viewBox="0 0 24 24"><path d="M10 2h4l.6 2.5 2 .9L19 4l2 3-1.5 2 .5 1 2 .5v3L20 14l-.5 1L21 17l-2 3-2.4-1.4-2 .9L14 22h-4l-.6-2.5-2-.9L5 20l-2-3 1.5-2-.5-1-2-.5v-3L4 10l.5-1L3 7l2-3 2.4 1.4 2-.9z"/><circle cx="12" cy="12" r="3"/></svg></button>
+ </div>
+ <div id="bays"></div>
+ <div class="face-base"><span id="panel-alert" role="alert"></span>
+  <svg viewBox="0 0 86 46"><path d="M3 2v42M23 2v42M43 2v42M63 2v42M83 2v42"/><path fill="#eee6da" d="M-2 20H8v6H-2zM18 12h10v6H18zM38 26h10v6H38zM58 16h10v6H58zM78 22h10v6H78z"/></svg>
+ </div>
+</div>
+<header><button id="show-panel" class="secondary">← Front panel</button><button type="button" class="theme-button" id="theme"><svg><use href="#moon"/></svg><span>Dark mode</span></button></header>
 <main>
 <section class="page active" id="page-mixer">
  <div class="page-heading"><div><h1>Mixer</h1></div><div class="connection-pill" id="connection"><span class="dot"></span><span id="connection-label">Checking connection</span></div></div>
@@ -153,6 +166,6 @@
   <div class="button-row"><button type="button" id="cancel-profile" class="secondary">Cancel</button><button type="submit" class="primary">Create profile</button></div>
  </form>
 </dialog>
-<dialog id="picker"><div class="dialog-heading"><div><h2 id="picker-title">Add a target</h2></div><button class="icon-button" id="picker-close" aria-label="Close target picker">×</button></div><input id="target-search" placeholder="Search apps, devices or system controls…" aria-label="Search targets"><div class="picker-options" id="picker-options"></div><div class="manual-target" id="manual-target" hidden><p>Enter an executable or full device name.</p><button class="secondary" id="add-manual">Add typed target</button></div></dialog>
+<dialog id="picker"><div class="dialog-heading"><div><h2 id="picker-title">Add a target</h2></div><button class="icon-button" id="picker-close" aria-label="Close target picker">×</button></div><div id="assigned"></div><input id="target-search" placeholder="Search apps, devices or system controls…" aria-label="Search targets"><div class="picker-options" id="picker-options"></div><div class="manual-target" id="manual-target" hidden><p>Enter an executable or full device name.</p><button class="secondary" id="add-manual">Add typed target</button></div></dialog>
 <dialog id="confirm"><h2 id="confirm-title">Discard changes?</h2><p id="confirm-message"></p><div class="button-row"><button id="confirm-cancel" class="secondary">Cancel</button><button id="confirm-yes" class="primary">Continue</button></div></dialog>
 <script>/*SCRIPT*/</script></body></html>

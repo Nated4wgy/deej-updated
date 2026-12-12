@@ -61,7 +61,7 @@ func (sf *wcaSessionFinder) GetAllSessions() (sessions []Session, resultErr erro
 			sf.outputName, _ = deviceName(device)
 		}
 		s, err := sf.getMasterSession(device, spec.key)
-		if err == nil && spec.flow == wca.ECapture {
+		if err == nil {
 			var peak *endpointPeakMeter
 			if device.Activate(wca.IID_IAudioMeterInformation, wca.CLSCTX_ALL, nil, &peak) == nil {
 				s.peak = peak
@@ -269,6 +269,9 @@ func (sf *wcaSessionFinder) processSession(enumerator *wca.IAudioSessionEnumerat
 	if err != nil {
 		volume.Release()
 		return nil, err
+	}
+	if meter, e := control.QueryInterface(wca.IID_IAudioMeterInformation); e == nil {
+		s.peak = (*endpointPeakMeter)(unsafe.Pointer(meter))
 	}
 	owned = true
 	return s, nil

@@ -17,12 +17,23 @@ func (d *Deej) writeStatusLoop() {
 	defer close(d.statusDone)
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
+	var stream panelStream
+	defer stream.close()
+	frames := time.NewTimer(500 * time.Millisecond)
+	defer frames.Stop()
 	os.MkdirAll("logs", 0755)
 	defer os.Remove("logs/status.json")
 	for {
 		select {
 		case <-d.statusStop:
 			return
+		case <-frames.C:
+			stream.publish(d)
+			if stream.connected {
+				frames.Reset(50 * time.Millisecond)
+			} else {
+				frames.Reset(500 * time.Millisecond)
+			}
 		case <-ticker.C:
 			audio := d.sessions.Status()
 			_, audio.ConfigError = d.config.State()

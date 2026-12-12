@@ -8,7 +8,53 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
  const html=template.replace('/*STYLE*/',()=>css).replace('/*SCRIPT*/',()=>js);
  const browser=await chromium.launch({channel:'msedge',headless:true,chromiumSandbox:true});
  try{
-  const page=await browser.newPage({viewport:{width:1180,height:850}});const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  const errors=[];const preview=await browser.newPage({viewport:{width:1536,height:1024}});
+  preview.on('pageerror',e=>errors.push(e.message));
+  await preview.evaluate(()=>{
+   const mapping={0:['master'],1:['spotify.exe'],2:['discord.exe'],3:['chrome.exe'],4:['steam.exe']};
+   const profile={slider_mapping:mapping,display:{view:'mixer',labels:Array(5).fill('')},buttons:Array.from({length:4},(_,slider)=>({kind:'mute_slider',slider,value:''}))};
+   window.calls=[];
+   window.chrome={webview:{postMessage:msg=>{
+    const {id,method,params}=JSON.parse(msg);
+    let result;
+    if(method==='initial')result={settings:{...structuredClone(profile),controller:'esp32s3',profiles:[{...structuredClone(profile),name:'Studio'}],noise_reduction:'default'},version:'test',revision:'1'};
+    if(method==='status')result={live:!window.offline,status:{serial:{connected:true,last_frame:new Date().toISOString(),positions:[.82,.56,.38,.24,.71]},audio:{config_revision:'1',targets:['firefox.exe'],panel:{token:'token',channels:[.72,.25,0,.045,.55].map((peak,i)=>({active:true,muted:i===2,peak,hold:peak}))}}}};
+    if(method==='panel')window.calls.push(params);
+    if(method==='levels' && window.stream)result={connected:true,last_frame:new Date().toISOString(),positions:[.42,.56,.38,.24,.71],panel:{token:'token',channels:[]}};
+    queueMicrotask(()=>window.deejReceive({id,result}));
+   }}};
+  });
+  await preview.setContent(html);
+  await preview.locator('.mute-key[aria-pressed=true]').waitFor({timeout:5000});
+  assert.deepEqual(await preview.locator('.dial b').allTextContents(),['82%','56%','38%','24%','71%']);
+  assert.equal(await preview.locator('.bay').nth(2).locator('.lit').count(),0);
+  assert.equal(await preview.locator('.bay').nth(0).locator('.lit').count(),20);
+  await preview.evaluate(()=>document.getAnimations().map(a=>a.finish()));
+  if(process.env.UI_SCREENSHOT_DIR){
+   await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});
+   await preview.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'precision.png')});
+  }
+  for(const [width,height] of [[1180,810],[880,610],[786,540],[590,406]]){
+   await preview.setViewportSize({width,height});
+   assert.ok(await preview.locator('#face').evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1),'Panel overflow '+width);
+  }
+  await preview.locator('.mute-key').nth(2).click();
+  assert.ok(await preview.evaluate(()=>calls.some(c=>c.id===2&&c.token==='token')));
+  await preview.locator('.patch').first().click();
+  await preview.locator('#assigned button').click();
+  await preview.getByRole('button',{name:/Firefox/}).click();
+  assert.equal(await preview.locator('.patch span').first().textContent(),'Firefox');
+  assert.ok(await preview.locator('#save').isVisible());
+  assert.ok(await preview.locator('.mute-key').first().isDisabled());
+  await preview.locator('#edit-mixer').click();
+  await preview.locator('#show-panel').click();
+  await preview.evaluate(()=>window.stream=true);
+  await preview.waitForFunction(()=>document.querySelector('.dial b').textContent==='42%',null,{timeout:3000});
+  await preview.evaluate(()=>window.offline=true);
+  await preview.locator('#panel-start').waitFor({timeout:3000});
+  assert.equal(await preview.locator('.dial b').first().textContent(),'—');
+  await preview.close();
+  const page=await browser.newPage({viewport:{width:1180,height:850}});page.on('pageerror',error=>errors.push(error.message));
   await page.goto('about:blank');
   await page.evaluate(()=>{
    window.fixture={settings:{slider_mapping:{0:['master'],1:['discord.exe']},com_port:'COM4',baud_rate:9600,invert_sliders:false,noise_reduction:'default'},revision:'initial',startup:false,ports:['COM4','COM7'],outputs:[{id:'speaker-id',name:'Speakers',available:true},{id:'headphones-id',name:'Headphones',available:true}],filename:'C:/Deej/config.yaml',version:'test-preview',has_backup:true,live:true,saved:null,conflict:false};
@@ -24,7 +70,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
     case 'restore':f.settings.slider_mapping={0:['master']};f.revision='restored';break;
    }const finish=()=>window.deejReceive({id:req.id,result,error});if(req.method==='save'&&f.delaySave)f.finishSave=finish;else queueMicrotask(finish);}}};
   });
-  await page.setContent(html);await page.getByRole('heading',{name:'Mixer',exact:true}).waitFor();await page.getByText('Connected · COM4',{exact:true}).waitFor();
+  await page.setContent(html);await page.locator('#edit-mixer').click();await page.getByRole('heading',{name:'Mixer',exact:true}).waitFor();await page.getByText('Connected · COM4',{exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector('.meter').getAttribute('aria-valuenow')==='30');
   await page.getByRole('button',{name:'Add target to slider 1',exact:true}).click();await page.getByRole('button',{name:/Active application/}).click();
   await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByText('Settings applied',{exact:true}).waitFor();

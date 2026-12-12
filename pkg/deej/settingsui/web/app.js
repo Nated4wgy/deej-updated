@@ -1,3 +1,4 @@
+import {renderPanel,refreshPanel} from './panel.js';
 import {html, render} from 'lit';
 const $=id=>document.getElementById(id);
 let rpcID=0;const pending=new Map();
@@ -27,12 +28,12 @@ const builtins=[
  {key:'deej.current',label:'Active application',description:'The app in front when you move the slider',icon:'A'},
  {key:'deej.unmapped',label:'Other applications',description:'All app sessions not assigned to a slider',icon:'+'}
 ];
-function friendly(key){const known=builtins.find(t=>t.key===key.toLowerCase());if(known)return known.label;const names={'discord.exe':'Discord','firefox.exe':'Firefox','chrome.exe':'Chrome','spotify.exe':'Spotify','msedge.exe':'Microsoft Edge'};return names[key.toLowerCase()]||key;}
+function friendly(key){const known=builtins.find(t=>t.key===key.toLowerCase());if(known)return known.label;const names={'steam.exe':'Steam','discord.exe':'Discord','firefox.exe':'Firefox','chrome.exe':'Chrome','spotify.exe':'Spotify','msedge.exe':'Microsoft Edge'};return names[key.toLowerCase()]||key;}
 function showError(error){$('notice').textContent=error.message||String(error);$('notice').hidden=false;}
 function clearError(){$('notice').hidden=true;}
 function footer(title,detail){$('save-title').textContent=title;$('save-detail').textContent=detail;}
-function markDirty(value=true){if(!model)return;if(value)editNumber++;renderProfiles();const changed=dirty!==value;dirty=value;$('save').disabled=!dirty||saving;$('revert').disabled=!dirty||saving;$('save-dot').className='dot '+(dirty?'unsaved':'saved');if(changed)native('dirty',dirty).catch(showError);if(dirty)footer('Unsaved changes','The mixer is using the saved settings.');}
-function page(name){if(name!=='s3' && gifPlaying)showGIF(false);if(name==='device')renderCalibration();document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('[data-page]').forEach(el=>{el.classList.toggle('active',el.dataset.page===name);if(el.dataset.page===name)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});document.querySelector('main').scrollTop=0;}
+function markDirty(value=true){if(!model)return;if(value)editNumber++;renderProfiles();const changed=dirty!==value;dirty=value;document.body.classList.toggle('edits',dirty);drawFace();$('save').disabled=!dirty||saving;$('revert').disabled=!dirty||saving;$('save-dot').className='dot '+(dirty?'unsaved':'saved');if(changed)native('dirty',dirty).catch(showError);if(dirty)footer('Unsaved changes','The mixer is using the saved settings.');}
+function page(name){if(name!=='mixer')showFront(false);if(name!=='s3' && gifPlaying)showGIF(false);if(name==='device')renderCalibration();document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id==='page-'+name));document.querySelectorAll('[data-page]').forEach(el=>{el.classList.toggle('active',el.dataset.page===name);if(el.dataset.page===name)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});document.querySelector('main').scrollTop=0;}
 document.querySelectorAll('[data-page]').forEach(button=>button.addEventListener('click',()=>page(button.dataset.page)));
 const panel = {name:'GMT147SPI', width:320, height:172, shortcutLength:12};
 let profileIndex = -1;
@@ -54,6 +55,11 @@ function renderProfiles() {
  profiles.forEach((p,i) => list.add(new Option(p.name + (i === profileIndex && modified ? ' (edited)' : ''), String(i))));
  list.value = String(profileIndex);
  list.disabled = !profiles.length;
+ const mirror=$('panel-profile');
+ mirror.replaceChildren(...Array.from(list.options,o=>o.cloneNode(true)));
+ mirror.value=list.value;
+ mirror.disabled=list.disabled;
+ $('unit').textContent=model.controller==='esp32s3'?'Deej S3':'Deej USB';
  $('replace-profile').disabled = !modified;
  $('delete-profile').disabled = !selected;
  $('new-profile').disabled = profiles.length >= 32;
@@ -184,6 +190,76 @@ function loadOptions() {
  renderCalibration();
 }
 function cardCount(){const ids=Object.keys(model.slider_mapping||{}).map(Number);return Math.max(5,...ids.map(id=>id+1));}
+function panelReady(){
+ return !dirty && !saving && !!revision && lastStatus?.audio?.config_revision===revision;
+}
+// Newer tray builds stream just the front-panel data. Keep the status
+// snapshot as a fallback on reconnect, minimise or version mismatch.
+let frame=null,frameTime=0;
+async function readFrame(){
+ const token=lastStatus?.audio?.panel?.token;
+ if(!token || !live || document.hidden || !document.body.classList.contains('front')){
+  frame=null;
+  setTimeout(readFrame,400);
+  return;
+ }
+ try{
+  const data=await native('levels',token);
+  if(data && data.panel?.token===token){
+   frame=data;
+   frameTime=performance.now();
+   drawFace();
+  }
+ }catch{frame=null;}
+ setTimeout(readFrame,50);
+}
+function drawFace(){
+ if(!model || !document.body.classList.contains('front'))return;
+ let status=lastStatus||{};
+ if(frame && frame.panel.token===status.audio?.panel?.token && performance.now()-frameTime<300){
+  status={serial:frame,audio:{...status.audio,panel:frame.panel}};
+ }
+ const serial=status.serial||{};
+ refreshPanel(status,live, live && serial.connected && Date.now()-Date.parse(serial.last_frame)<3000,panelReady());
+}
+function showFront(on){
+ document.body.classList.toggle('front',on);
+ if(on){
+  page('mixer');
+  drawFace();
+  $('edit-mixer').focus({preventScroll:true});
+ }else{
+  $('show-panel').focus({preventScroll:true});
+ }
+}
+$('show-panel').onclick=()=>showFront(true);
+$('edit-mixer').onclick=()=>showFront(false);
+$('panel-start').onclick=()=>$('start-mixer').click();
+$('panel-profile').onchange=()=>{
+ $('profiles').value=$('panel-profile').value;
+ $('profiles').dispatchEvent(new Event('change'));
+};
+function panelAssignment(id){
+ openPicker(id);
+ $('picker-title').textContent='Slider '+(id+1);
+ const list=model.slider_mapping[id]||[];
+ render(html`${list.map((key,index)=>html`<button class="secondary" @click=${()=>{
+  list.splice(index,1);
+  if(!list.length)delete model.slider_mapping[id];
+  markDirty();
+  renderCards();
+  panelAssignment(id);
+ }}>${friendly(key)} ×</button>`)}`, $('assigned'));
+}
+async function panelMute(id){
+ if(!panelReady() || !live)return;
+ const button=document.querySelectorAll('.mute-key')[id];
+ button.disabled=true;
+ button.closest('.bay').dataset.pending=String(performance.now()+200);
+ try{await native('panel',{token:lastStatus.audio.panel.token,id});}
+ catch(error){showError(error);}
+}
+
 function renderCards() {
  const items = Array.from({length: count}, (_, id) => {
   const targets = model.slider_mapping[id] || [];
@@ -205,6 +281,8 @@ function renderCards() {
   </article>`;
  });
  render(items, $('cards'));
+ renderPanel(model,friendly,panelAssignment,panelMute);
+ drawFace();
  $('add-slider').disabled = count >= 32;
  if (lastStatus) updatePositions(lastStatus);
  if ($('preview-channel').options.length) {
@@ -678,7 +756,7 @@ $('controller-type').addEventListener('change',()=>{model.controller=$('controll
 $('port').addEventListener('input',()=>{model.com_port=$('port').value.trim();markDirty();});$('baud').addEventListener('input',()=>{model.baud_rate=Number($('baud').value);markDirty();});$('invert').addEventListener('change',()=>{model.invert_sliders=$('invert').checked;markDirty();});$('startup').addEventListener('change',()=>markDirty());
 $('refresh-ports').addEventListener('click',async()=>{try{setPorts(await native('ports'));}catch(error){showError(error);}});
 $('add-slider').addEventListener('click',()=>{if(count>=32)return;count++;renderCards();document.querySelector('.slider-card:last-child').scrollIntoView({block:'nearest',behavior:'smooth'});openPicker(count-1);});
-function openPicker(id){activeSlider=id;$('picker-title').textContent='Add to slider '+(id+1);$('target-search').value='';renderOptions();$('picker').showModal();$('target-search').focus();}
+function openPicker(id){render(null,$('assigned'));activeSlider=id;$('picker-title').textContent='Add to slider '+(id+1);$('target-search').value='';renderOptions();if(!$('picker').open)$('picker').showModal();$('target-search').focus();}
 function addTarget(key){key=key.trim();if(!key||key.length>260)return;const existing=model.slider_mapping[activeSlider]||[];if(!existing.some(t=>t.toLowerCase()===key.toLowerCase())){model.slider_mapping[activeSlider]=existing.concat([key]);markDirty();renderCards();}$('picker').close();}
 function renderOptions(){const query=$('target-search').value.trim().toLowerCase();const list=$('picker-options');list.replaceChildren();let matches=0;const already=model.slider_mapping[activeSlider]||[];const used=new Set(already.map(t=>t.toLowerCase()));
  const groups=[['SYSTEM CONTROLS',builtins],['AUDIO APPS & DEVICES',available.filter(key=>!builtins.some(t=>t.key===key.toLowerCase())).map(key=>({key,label:friendly(key),description:key,icon:key.slice(0,1).toUpperCase()}))]];
@@ -728,6 +806,9 @@ function updateLive(state){live=state.live;const status=state.status||{},serial=
   $('panel-timing').textContent = 'Slowest GIF frame since boot · '+frame+'     /     Minimum free heap · '+heap;
  }
  const targets=audio.targets||[];const fingerprint=targets.join('|');available=Array.from(new Set(targets));if(fingerprint!==targetFingerprint){targetFingerprint=fingerprint;renderButtonTargets();$('diagnostic-targets').replaceChildren();if(!targets.length){const empty=document.createElement('p');empty.className='caption';empty.textContent=live?'No audio targets found.':'Start the mixer to discover audio targets.';$('diagnostic-targets').append(empty);}else targets.forEach(target=>{const chip=document.createElement('span');chip.textContent=target;$('diagnostic-targets').append(chip);});}
+ drawFace();
+ if(live && audio.panel?.token && document.body.classList.contains('front') && !document.hidden)
+  native('panel',{token:audio.panel.token,id:5}).catch(()=>{});
  updateS3Status(serial);
  showActiveOutput();
  if ($('calibration').open) renderCalibration();
@@ -740,4 +821,4 @@ async function poll(){if(pickingApplication){setTimeout(poll,500);return;}try{up
 let theme='light';try{theme=localStorage.getItem('deej-theme')||'light';}catch(_){}function renderTheme(){document.documentElement.dataset.theme=theme;native('theme',theme).catch(()=>{});$('theme').querySelector('span').textContent=theme==='light'?'Dark mode':'Light mode';}renderTheme();$('theme').addEventListener('click',()=>{theme=theme==='light'?'dark':'light';renderTheme();try{localStorage.setItem('deej-theme',theme);}catch(_){}});
 // Files and links are never navigation targets for this local privileged interface.
 for(const type of ['dragover','drop'])document.addEventListener(type,event=>event.preventDefault());
-load().then(poll).catch(showError);
+load().then(()=>{poll();readFrame();}).catch(showError);
