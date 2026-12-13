@@ -281,13 +281,14 @@ func (m *sessionMap) apply(event SliderMoveEvent, measure bool) {
 	}
 	prev, known := m.lastInput[id], m.hasInput[id]
 	m.lastInput[id], m.hasInput[id] = event, true
+	if event.Snapshot {
+		delete(m.foregroundTargets, id)
+	}
 	if m.config.VolumePickup && (event.Snapshot || !measure) {
 		return
 	}
 	known = known && prev.s3Token == event.s3Token
-	if measure {
-		delete(m.foregroundTargets, event.SliderID)
-	}
+
 	applied := false
 	for _, target := range m.config.SliderMapping[event.SliderID] {
 		var keys []string
@@ -295,12 +296,12 @@ func (m *sessionMap) apply(event SliderMoveEvent, measure bool) {
 			if event.Snapshot {
 				continue
 			}
-			if previous, ok := m.foregroundTargets[event.SliderID]; ok {
-				keys = previous
-			} else {
-				keys = m.resolveTarget(target)
-				m.foregroundTargets[event.SliderID] = append([]string(nil), keys...)
+			// Only a real movement may acquire a new foreground target.
+			// A reload can clear the binding while retaining a cached position.
+			if measure {
+				m.foregroundTargets[id] = m.resolveTarget(target)
 			}
+			keys = m.foregroundTargets[id]
 		} else {
 			keys = m.resolveTarget(target)
 		}
@@ -366,10 +367,14 @@ func (m *sessionMap) resolveTarget(target string) []string {
 		if err != nil {
 			return nil
 		}
-		for i := range names {
-			names[i] = strings.ToLower(names[i])
+		keys := make([]string, 0, len(names))
+		for _, name := range names {
+			key := strings.ToLower(name)
+			if key != "" && !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
 		}
-		return names
+		return keys
 	case "deej.unmapped":
 		mapped := map[string]bool{"master": true, "mic": true, "system": true}
 		for _, targets := range m.config.SliderMapping {

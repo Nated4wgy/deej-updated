@@ -143,3 +143,61 @@ func TestRefreshDoesNotRetargetStationaryForegroundSlider(t *testing.T) {
 		t.Fatal("a new slider movement did not target the foreground app")
 	}
 }
+
+// A cached physical position must not acquire a new foreground target.
+func TestForegroundLostFocusAndMappingReload(t *testing.T) {
+	log := zap.NewNop().Sugar()
+	cc, _ := NewConfig(log, nil)
+	cc.revision = "a"
+	cc.current.SliderMapping = map[int][]string{2: {"deej.current"}}
+	d := &Deej{config: cc}
+	d.serial, _ = NewSerialIO(d, log)
+	m, _ := newSessionMap(d, log, &fakeFinder{})
+	m.loadConfig()
+	defer m.panel.close()
+	game, browser := &fakeSession{}, &fakeSession{}
+	m.m = map[string][]Session{"game.exe": {game}, "browser.exe": {browser}}
+	names := []string{"Game.exe", "GAME.exe"}
+	m.foreground = func() ([]string, error) {
+		if names == nil {
+			return nil, fmt.Errorf("no foreground")
+		}
+		return names, nil
+	}
+	move := func(v float32) {
+		e := SliderMoveEvent{SliderID: 2, PercentValue: v}
+		m.desired[2] = e
+		m.apply(e, true)
+	}
+	move(.4)
+	if game.value != .4 || names[0] != "Game.exe" || len(m.foregroundTargets[2]) != 1 {
+		t.Fatal("incorrect initial binding")
+	}
+	names = nil
+	move(.8)
+	names = []string{"Browser.exe"}
+	m.reapply()
+	if game.value != .4 || browser.value != 0 {
+		t.Fatal("lost focus rerouted volume")
+	}
+	move(.6)
+	if browser.value != .6 {
+		t.Fatal("failed to rebind after focus returned")
+	}
+	cc.current.SliderMapping[1] = []string{"master"}
+	cc.revision = "b"
+	m.loadConfig()
+	names = []string{"Game.exe"}
+	m.reapply()
+	if game.value != .4 {
+		t.Fatal("reload retargeted a stationary slider")
+	}
+	move(.3)
+	if game.value != .3 {
+		t.Fatal("failed to acquire after reload")
+	}
+	m.apply(SliderMoveEvent{SliderID: 2, Snapshot: true}, false)
+	if len(m.foregroundTargets[2]) != 0 {
+		t.Fatal("reconnect preserved the previous binding")
+	}
+}

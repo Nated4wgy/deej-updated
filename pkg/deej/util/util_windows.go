@@ -1,98 +1,107 @@
 package util
 
 import (
+	"errors"
 	"fmt"
-	"syscall"
+	"slices"
+	"sync"
 	"time"
 	"unsafe"
 
-	"github.com/lxn/win"
-	"github.com/mitchellh/go-ps"
+	ps "github.com/mitchellh/go-ps"
+	"golang.org/x/sys/windows"
 )
 
-const (
-	getCurrentWindowInternalCooldown = time.Millisecond * 40
-)
+type windowOwner struct {
+	hwnd windows.HWND
+	pid  uint32
+}
 
-var (
-	lastGetCurrentWindowResult []string
-	lastGetCurrentWindowCall   = time.Now()
-)
+func currentOwner() windowOwner {
+	w := windowOwner{hwnd: windows.GetForegroundWindow()}
+	if w.hwnd != 0 {
+		if _, err := windows.GetWindowThreadProcessId(w.hwnd, &w.pid); err != nil {
+			return windowOwner{}
+		}
+	}
+	return w
+}
+
+// Callback slots are process-lifetime resources. EnumChildWindows is
+// synchronous, so only its per-call PID collection travels through LPARAM.
+var collectChildPID = windows.NewCallback(func(hwnd windows.HWND, ids *map[uint32]bool) uintptr {
+	var pid uint32
+	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err == nil && pid != 0 {
+		(*ids)[pid] = true
+	}
+	return 1
+})
+
+func childPIDs(hwnd windows.HWND) map[uint32]bool {
+	ids := make(map[uint32]bool)
+	windows.EnumChildWindows(hwnd, collectChildPID, unsafe.Pointer(&ids))
+	return ids
+}
+
+// Store apps can play audio in a child process of ApplicationFrameHost.
+// Use one process snapshot for the owner and all of its child windows.
+func windowNames(w windowOwner) ([]string, error) {
+	ids := childPIDs(w.hwnd)
+	processes, err := ps.Processes()
+	if err != nil {
+		return nil, fmt.Errorf("list foreground applications: %w", err)
+	}
+	names := []string{""}
+	for _, p := range processes {
+		pid := uint32(p.Pid())
+		if pid == w.pid {
+			names[0] = p.Executable()
+		} else if ids[pid] {
+			names = append(names, p.Executable())
+		}
+	}
+	if names[0] == "" {
+		return nil, errors.New("foreground application exited")
+	}
+	return names, nil
+}
+
+type foregroundCache struct {
+	mu      sync.Mutex
+	window  windowOwner
+	names   []string
+	expires time.Time
+}
+
+var foreground foregroundCache
+var errNoForeground = errors.New("no stable foreground window")
+
+func (c *foregroundCache) lookup(owner func() windowOwner, resolve func(windowOwner) ([]string, error)) ([]string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	w := owner()
+	if w.hwnd != 0 && w.pid != 0 && w == c.window && time.Now().Before(c.expires) {
+		return slices.Clone(c.names), nil
+	}
+	// Invalidate before lookup. Never reuse the previous app on failure.
+	c.window = windowOwner{}
+	c.names = nil
+	if w.hwnd == 0 || w.pid == 0 {
+		return nil, errNoForeground
+	}
+	names, err := resolve(w)
+	if err != nil {
+		return nil, err
+	}
+	if len(names) == 0 || owner() != w {
+		return nil, errNoForeground
+	}
+	c.window = w
+	c.names = names
+	c.expires = time.Now().Add(40 * time.Millisecond)
+	return slices.Clone(names), nil
+}
 
 func getCurrentWindowProcessNames() ([]string, error) {
-
-	// apply an internal cooldown on this function to avoid calling windows API functions too frequently.
-	// return a cached value during that cooldown
-	now := time.Now()
-	if lastGetCurrentWindowCall.Add(getCurrentWindowInternalCooldown).After(now) {
-		return lastGetCurrentWindowResult, nil
-	}
-
-	lastGetCurrentWindowCall = now
-
-	// the logic of this implementation is a bit convoluted because of the way UWP apps
-	// (also known as "modern win 10 apps" or "microsoft store apps") work.
-	// these are rendered in a parent container by the name of ApplicationFrameHost.exe.
-	// when windows's GetForegroundWindow is called, it returns the window owned by that parent process.
-	// so whenever we get that, we need to go and look through its child windows until we find one with a different PID.
-	// this behavior is most common with UWP, but it actually applies to any "container" process:
-	// an acceptable approach is to return a slice of possible process names that could be the "right" one, looking
-	// them up is fairly cheap and covers the most bases for apps that hide their audio-playing inside another process
-	// (like steam, and the league client, and any UWP app)
-
-	result := []string{}
-
-	// a callback that will be called for each child window of the foreground window, if it has any
-	enumChildWindowsCallback := func(childHWND *uintptr, lParam *uintptr) uintptr {
-
-		// cast the outer lp into something we can work with (maybe closures are good enough?)
-		ownerPID := (*uint32)(unsafe.Pointer(lParam))
-
-		// get the child window's real PID
-		var childPID uint32
-		win.GetWindowThreadProcessId((win.HWND)(unsafe.Pointer(childHWND)), &childPID)
-
-		// compare it to the parent's - if they're different, add the child window's process to our list of process names
-		if childPID != *ownerPID {
-
-			// warning: this can silently fail, needs to be tested more thoroughly and possibly reverted in the future
-			actualProcess, err := ps.FindProcess(int(childPID))
-			if err == nil && actualProcess != nil {
-				result = append(result, actualProcess.Executable())
-			}
-		}
-
-		// indicates to the system to keep iterating
-		return 1
-	}
-
-	// get the current foreground window
-	hwnd := win.GetForegroundWindow()
-	var ownerPID uint32
-
-	// get its PID and put it in our window info struct
-	win.GetWindowThreadProcessId(hwnd, &ownerPID)
-
-	// check for system PID (0)
-	if ownerPID == 0 {
-		return nil, nil
-	}
-
-	// find the process name corresponding to the parent PID
-	process, err := ps.FindProcess(int(ownerPID))
-	if err != nil {
-		return nil, fmt.Errorf("get parent process for pid %d: %w", ownerPID, err)
-	}
-
-	if process == nil { return nil, nil }
-
-	// add it to our result slice
-	result = append(result, process.Executable())
-
-	// iterate its child windows, adding their names too
-	win.EnumChildWindows(hwnd, syscall.NewCallback(enumChildWindowsCallback), (uintptr)(unsafe.Pointer(&ownerPID)))
-
-	// cache & return whichever executable names we ended up with
-	lastGetCurrentWindowResult = result
-	return result, nil
+	return foreground.lookup(currentOwner, windowNames)
 }
