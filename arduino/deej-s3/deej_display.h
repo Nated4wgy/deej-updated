@@ -19,6 +19,25 @@ struct DisplayPalette {
   const uint16_t dimText = mix565(style.background, style.text, 6);
 };
 
+// Bound the shared interval to one small stripe. Never hold the scan
+// mutex for a full frame, while decoding, or while waiting for USB.
+struct SaverStripe {
+  SaverStripe() { xSemaphoreTake(scanLock, portMAX_DELAY); }
+  ~SaverStripe() {
+    pixelsWritten = true;
+    lastPixels = millis();
+    xSemaphoreGive(scanLock);
+    taskYIELD();
+  }
+};
+
+void clearSaver(Adafruit_ST7789 &tft, uint16_t color) {
+  for (int y = 0; y < 172; y += 4) {
+    SaverStripe stripe;
+    tft.fillRect(0, y, 320, 4, color);
+  }
+}
+
 struct SaverFrame {
   Adafruit_ST7789 &screen;
   const DisplayStyle &style;
@@ -32,6 +51,7 @@ void drawSaverLine(GIFDRAW *line) {
     pixels[x * 2] = pixels[x * 2 + 1] = line->pPixels[x] ? frame.style.accent : frame.style.background;
   }
   const int y = 54 + (line->iY + line->y) * 2;
+  SaverStripe stripe;
   frame.screen.drawRGBBitmap(80, y, pixels, 160, 1);
   frame.screen.drawRGBBitmap(80, y + 1, pixels, 160, 1);
 }
@@ -230,17 +250,18 @@ uint16_t drawCustomFrame(Adafruit_ST7789 &tft, const DisplayState &state, size_t
   uint16_t palette[16] = {state.style.background};
   for (int i = 1; i < 16; ++i) palette[i] = get16(frame + 2 + i * 2);
   static uint16_t row[320];
-  tft.startWrite();
-  tft.setAddrWindow(0, 2, 320, 168);
   for (int y = 0; y < 42; ++y) {
     for (int x = 0; x < 80; ++x) {
       const uint8_t packed = frame[34 + y * 40 + x / 2];
       const uint16_t color = palette[(x & 1) ? (packed & 15) : (packed >> 4)];
       for (int n = 0; n < 4; ++n) row[x * 4 + n] = color;
     }
+    SaverStripe stripe;
+    tft.startWrite();
+    tft.setAddrWindow(0, 2 + y * 4, 320, 4);
     for (int n = 0; n < 4; ++n) tft.writePixels(row, 320);
+    tft.endWrite();
   }
-  tft.endWrite();
   return max(80, int(get16(frame)));
 }
 
@@ -328,7 +349,7 @@ void runDisplay(void *) {
         saverOpen = false;
       }
       if (previousView != saverView || last.animation != state.animation || styleChanged || rotated) {
-        tft.fillScreen(state.style.background);
+        clearSaver(tft, state.style.background);
         frameIndex = 0;
         nextFrame = now;
       }
@@ -352,7 +373,7 @@ void runDisplay(void *) {
       if (!saverOpen) {
         saverOpen = saver.openFLASH(const_cast<uint8_t *>(meterGIF), sizeof(meterGIF), drawSaverLine);
         if (saverOpen) {
-          tft.fillScreen(state.style.background);
+          clearSaver(tft, state.style.background);
           nextFrame = now;
         }
       }
