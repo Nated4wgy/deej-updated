@@ -31,7 +31,9 @@ try {
  # Never overwrite a user's existing configuration when rebuilding into the same folder.
  if (-not (Test-Path (Join-Path $OutputDirectory 'config.yaml'))) { Copy-Item pkg/deej/scripts/misc/default-config.yaml (Join-Path $OutputDirectory 'config.yaml') }
  Copy-Item LICENSE,README.md,THIRD-PARTY-NOTICES.txt $OutputDirectory
- Copy-Item assets/Dusk.gif $OutputDirectory
+ $screensavers = Join-Path $OutputDirectory 'Screensavers'
+ New-Item -ItemType Directory -Force $screensavers | Out-Null
+ Copy-Item -Path 'assets/screensavers/*.gif' -Destination $screensavers
  "Version: $Version
 Commit: $commit
 $(& go version)
