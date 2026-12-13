@@ -46,6 +46,7 @@ func Show(filename, executable, version string) (resultErr error) {
 		return err
 	}
 	defer release()
+	_ = util.StartCrashLog(filepath.Dir(filename), "settings", version)
 	s := &service{filename: filename, executable: executable, version: version, startup: windowsStartup{}}
 	mw, err := walk.NewMainWindow()
 	if err != nil {
@@ -179,6 +180,8 @@ func Show(filename, executable, version string) (resultErr error) {
 			err = s.start()
 		case "config":
 			err = s.openConfig()
+		case "logs":
+			err = launch("explorer.exe", filepath.Join(filepath.Dir(s.filename), "logs"))
 		case "folder":
 			err = s.openFolder()
 		case "theme":

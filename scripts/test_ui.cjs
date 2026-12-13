@@ -59,9 +59,10 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.evaluate(()=>{
    window.fixture={settings:{slider_mapping:{0:['master'],1:['discord.exe']},com_port:'COM4',baud_rate:9600,invert_sliders:false,noise_reduction:'default'},revision:'initial',startup:false,ports:['COM4','COM7'],outputs:[{id:'speaker-id',name:'Speakers',available:true},{id:'headphones-id',name:'Headphones',available:true}],filename:'C:/Deej/config.yaml',version:'test-preview',has_backup:true,live:true,saved:null,conflict:false};
    window.chrome={webview:{postMessage:message=>{const req=JSON.parse(message);const f=window.fixture;let result=null,error='';switch(req.method){
-    case 'initial':result={settings:structuredClone(f.settings),revision:f.revision,startup:f.startup,ports:f.ports,audio_outputs:f.outputs,filename:f.filename,version:f.version,has_backup:f.has_backup};break;
+    case 'initial':result={has_crash:true,settings:structuredClone(f.settings),revision:f.revision,startup:f.startup,ports:f.ports,audio_outputs:f.outputs,filename:f.filename,version:f.version,has_backup:f.has_backup};break;
     case 'status':result={live:f.live,status:{serial:{connected:true,port:f.settings.controller==='esp32s3'?'Deej S3':'COM4',device_id:f.settings.controller==='esp32s3'?'TEST-S3':'',display_style:f.settings.controller==='esp32s3',display_pages:f.settings.controller==='esp32s3',saver_enabled:true,saver_seconds:25,positions:[.3,.5,.8,0,1],raw_positions:f.raw||[87,500,800,0,1000],panel_feedback:true,custom_saver:!!f.supportsGIF,saver_key:f.settings.display?.saver_key,saver_percent:f.progress||0,max_saver_us:12456,min_heap_bytes:102400,last_frame:new Date().toISOString()},audio:{default_output:f.output||'Speakers',windows_levels:[67,50,255,0,100],targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
     case 'save':if(f.conflict){error='settings changed outside this window';break;}f.saved=structuredClone(req.params);f.settings=structuredClone(req.params.settings);f.startup=req.params.startup;f.revision='saved';result=f.revision;break;
+    case 'logs':f.openedLogs=true;break;
     case 'ports':result=f.ports;break;
     case 'audio_outputs':result=f.outputs;break;
     case 'browse_gif':result=f.importGIF;break;
@@ -220,6 +221,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
    await page.locator('[data-page="mixer"]').click();
   }
   await page.locator('[data-page="diagnostics"]').click();
+  await page.locator('#crash-available').waitFor({timeout:3000});
+  await page.locator('#open-logs').click();
+  assert.ok(await page.evaluate(()=>window.fixture.openedLogs));
   await page.locator('#panel-timing').filter({hasText:'12.5 ms'}).filter({hasText:'100 KiB'}).waitFor();
   await page.locator('[data-page="s3"]').click();
   await page.locator('#choose-gif').click();

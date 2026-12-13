@@ -30,6 +30,7 @@ type service struct {
 	startup                       startupStore
 }
 type initialState struct {
+	HasCrash     bool               `json:"has_crash"`
 	Settings     deej.Settings      `json:"settings"`
 	Revision     string             `json:"revision"`
 	ConfigError  string             `json:"config_error"`
@@ -56,6 +57,7 @@ func (s *service) initial() (initialState, error) {
 			state.ConfigError = err.Error()
 		}
 	}
+	state.HasCrash = util.HasCrashReport(filepath.Dir(s.filename))
 	state.AudioOutputs, _ = deej.ListAudioOutputs()
 	state.Ports, _ = serial.GetPortsList()
 	if state.Ports == nil {

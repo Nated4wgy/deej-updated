@@ -75,9 +75,13 @@ func main() {
 		return
 	}
 	defer cleanup()
+	crashErr := util.StartCrashLog(filepath.Dir(filename), "mixer", version+"-"+gitCommit)
 	logger, err := deej.NewLogger(buildType)
 	if err != nil {
 		panic(err)
+	}
+	if crashErr != nil {
+		logger.Warnw("Crash logging unavailable", "error", crashErr)
 	}
 	logger.Infow("Version info", "gitCommit", gitCommit, "versionTag", versionTag, "buildType", buildType)
 	d, err := deej.NewDeej(logger, verbose)
