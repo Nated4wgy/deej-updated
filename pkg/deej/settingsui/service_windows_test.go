@@ -1,10 +1,12 @@
 package settingsui
 
 import (
+	"encoding/json"
 	"github.com/omriharel/deej/pkg/deej"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 type fakeStartup struct {
@@ -59,5 +61,34 @@ func TestSaveAndRestoreKeepConfigAndRevisionInSync(t *testing.T) {
 	restored, _ := deej.ReadSettings(file)
 	if len(restored.SliderMapping[1]) != 0 {
 		t.Fatal("backup not restored")
+	}
+}
+
+func TestStatusIgnoresStaleAndMalformedReports(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "logs"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := service{filename: filepath.Join(dir, "config.yaml")}
+	for _, age := range []time.Duration{0, 4 * time.Second, -time.Minute} {
+		status := deej.RuntimeStatus{UpdatedAt: time.Now().Add(-age), Audio: deej.AudioStatus{Targets: []string{"test.exe"}}}
+		data, err := json.Marshal(status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, "logs", "status.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.status()
+		if err != nil || got.Live != (age == 0) || (len(got.Status.Audio.Targets) > 0) != got.Live {
+			t.Fatalf("bad status for age %s", age)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "logs", "status.json"), []byte(`{"audio":{"targets":["stale.exe"]},"serial":{"connected":3}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.status()
+	if err != nil || got.Live || len(got.Status.Audio.Targets) != 0 {
+		t.Fatal("partial report exposed")
 	}
 }

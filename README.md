@@ -103,3 +103,9 @@ The build puts the Windows executable, starter config and checksums in `bin`. Th
 ## License
 
 Deej is based on [Omri Harel's original project](https://github.com/omriharel/deej) and distributed under the [MIT License](LICENSE). The enclosure includes a [SIL Open Font License](hardware/enclosure/fit-v6-final/fonts/OFL.txt) for Barlow. Other dependencies are listed in [Third-party notices](THIRD-PARTY-NOTICES.txt).
+
+## Local data and removal
+
+The mixer writes a live snapshot to `logs/status.json` beside the configuration. It includes audio session names, device identifiers, slider positions, meter readings and diagnostic messages. The settings window ignores snapshots older than three seconds. The tray mixer removes the file on a clean exit and clears any leftover copy when it next starts. Check log files for personal information before sharing them.
+
+To remove the portable app, turn off **Device settings → Start with Windows**, save, then quit Deej from the tray. This clears the current user's `DeejUpdated` startup entry. Keep `config.yaml`, its backups and the `savers` directory if you plan to restore your setup. The `Screensavers` folder contains the original GIFs.

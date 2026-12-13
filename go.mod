@@ -14,7 +14,6 @@ require (
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	github.com/mitchellh/go-ps v1.0.0
 	github.com/moutend/go-wca v0.1.2-0.20190422112502-0fa027b3d89a
-	github.com/thoas/go-funk v0.7.0
 	go.bug.st/serial v1.6.2
 	go.uber.org/zap v1.27.1
 	golang.org/x/sys v0.39.0

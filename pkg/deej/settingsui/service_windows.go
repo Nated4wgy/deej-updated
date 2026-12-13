@@ -137,9 +137,12 @@ func (s *service) status() (liveState, error) {
 	}
 	if json.Unmarshal(data, &result.Status) == nil {
 		age := time.Since(result.Status.UpdatedAt)
-		result.Live = age >= 0 && age < 3*time.Second
+		if age >= 0 && age < 3*time.Second {
+			result.Live = true
+			return result, nil
+		}
 	}
-	return result, nil
+	return liveState{}, nil
 }
 func (s *service) start() error {
 	cmd := exec.Command(s.executable, "--background", "--config", s.filename)

@@ -22,6 +22,9 @@ func (d *Deej) writeStatusLoop() {
 	frames := time.NewTimer(500 * time.Millisecond)
 	defer frames.Stop()
 	os.MkdirAll("logs", 0755)
+	// Only the tray instance owns this file. Clear a snapshot left by a
+	// previous forced exit before waiting for the first fresh sample.
+	os.Remove("logs/status.json")
 	defer os.Remove("logs/status.json")
 	for {
 		select {

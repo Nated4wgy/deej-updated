@@ -24,19 +24,18 @@ const (
 )
 
 type AudioStatus struct {
-	Panel             PanelState `json:"panel"`
-	DefaultOutput     string     `json:"default_output,omitempty"`
-	WindowsLevels     []int      `json:"windows_levels,omitempty"`
-	Targets           []string   `json:"targets"`
-	Error             string     `json:"error,omitempty"`
-	ConfigRevision    string     `json:"config_revision"`
-	ConfigError       string     `json:"config_error,omitempty"`
-	EffectiveSettings Settings   `json:"effective_settings"`
-	LastApplyMS       float64    `json:"last_apply_ms"`
-	P95ApplyMS        float64    `json:"p95_apply_ms"`
-	MaxApplyMS        float64    `json:"max_apply_ms"`
-	LastDiscoveryMS   float64    `json:"last_discovery_ms"`
-	ButtonError       string     `json:"button_error,omitempty"`
+	Panel           PanelState `json:"panel"`
+	DefaultOutput   string     `json:"default_output,omitempty"`
+	WindowsLevels   []int      `json:"windows_levels,omitempty"`
+	Targets         []string   `json:"targets"`
+	Error           string     `json:"error,omitempty"`
+	ConfigRevision  string     `json:"config_revision"`
+	ConfigError     string     `json:"config_error,omitempty"`
+	LastApplyMS     float64    `json:"last_apply_ms"`
+	P95ApplyMS      float64    `json:"p95_apply_ms"`
+	MaxApplyMS      float64    `json:"max_apply_ms"`
+	LastDiscoveryMS float64    `json:"last_discovery_ms"`
+	ButtonError     string     `json:"button_error,omitempty"`
 }
 type sessionMap struct {
 	panel             panelBridge
@@ -77,7 +76,6 @@ func (m *sessionMap) Status() AudioStatus {
 	defer m.statusMu.Unlock()
 	s := m.status
 	s.Targets = append([]string(nil), s.Targets...)
-	s.EffectiveSettings = cloneSettings(s.EffectiveSettings)
 	if !m.lastS3Feedback.IsZero() && time.Since(m.lastS3Feedback) < time.Second {
 		for _, level := range m.s3Feedback.volumes {
 			s.WindowsLevels = append(s.WindowsLevels, int(level))
@@ -203,8 +201,6 @@ func (m *sessionMap) loadConfig() bool {
 	}
 	m.statusMu.Lock()
 	m.status.ConfigRevision = m.configRevision
-	m.status.EffectiveSettings = cloneSettings(m.config)
-	m.status.EffectiveSettings.Profiles = nil
 	m.statusMu.Unlock()
 	return mappingChanged || sourceChanged || previous.VolumePickup != m.config.VolumePickup || !maps.Equal(previous.Calibration, m.config.Calibration) || previous.InvertSliders != m.config.InvertSliders ||
 		previous.NoiseReductionLevel != m.config.NoiseReductionLevel

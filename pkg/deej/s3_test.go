@@ -106,6 +106,17 @@ func (p *s3TestDevice) read(report []byte) (bool, error) {
 			presses[0].token != p.token || p.s.currentS3Token() != p.token {
 			p.t.Fatalf("expected two current button presses, got %+v", presses)
 		}
+		// An impossible jump is ignored and becomes the baseline for the next valid press.
+		report[20] = 7
+	case 7:
+		if len(p.s.pending.takeButtons()) != 0 {
+			p.t.Fatal("accepted a five-press jump")
+		}
+		report[20] = 8
+	case 8:
+		if got := p.s.pending.takeButtons(); len(got) != 1 || got[0].id != 0 {
+			p.t.Fatal("lost valid press after counter jump")
+		}
 		p.s.Reconnect()
 	}
 	return true, nil
