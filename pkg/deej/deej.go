@@ -27,6 +27,7 @@ type Deej struct {
 	sessions *sessionMap
 
 	stopChannel         chan bool
+	closeTray           func()
 	stopOnce            sync.Once
 	statusStop          chan struct{}
 	statusDone          chan struct{}

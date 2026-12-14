@@ -1,99 +1,98 @@
 package deej
 
 import (
-	"github.com/getlantern/systray"
 	"os"
 	"path/filepath"
 
+	"github.com/getlantern/systray"
 	"github.com/omriharel/deej/pkg/deej/icon"
+)
+
+type trayAction uint32
+
+const (
+	traySettings trayAction = iota + 1
+	trayRefresh
+	trayReconnect
+	trayQuit
 )
 
 func (d *Deej) initializeTray(onDone func()) {
 	logger := d.logger.Named("tray")
-
-	onReady := func() {
-		logger.Debug("Tray instance ready")
-
-		systray.SetTemplateIcon(trayIcon, trayIcon)
-		systray.SetTitle("deej")
-		systray.SetTooltip("deej")
-
-		editConfig := systray.AddMenuItem("Settings...", "Configure sliders and connection")
-		editConfig.SetIcon(icon.EditConfig)
-
-		refreshSessions := systray.AddMenuItem("Re-scan audio sessions", "Manually refresh audio sessions if something's stuck")
-		refreshSessions.SetIcon(icon.RefreshSessions)
-
-		reconnectController := systray.AddMenuItem("Reconnect controller", "Close and reopen the configured COM port")
-
-		if d.version != "" {
-			systray.AddSeparator()
-			versionInfo := systray.AddMenuItem(d.version, "")
-			versionInfo.Disable()
-		}
-
-		systray.AddSeparator()
-		quit := systray.AddMenuItem("Quit", "Stop deej and quit")
-
-		// wait on things to happen
+	ready := func(actions <-chan trayAction) {
 		go func() {
-			for {
-				select {
-
-				// quit
-				case <-quit.ClickedCh:
-					logger.Info("Quit menu item clicked, stopping")
-
-					d.signalStop()
-
-				// edit config
-				case <-editConfig.ClickedCh:
-					logger.Info("Edit config menu item clicked, opening config for editing")
-
-					if err := OpenSettings(filepath.Join(mustWorkingDirectory(), "config.yaml")); err != nil {
-						logger.Warnw("Open interface", "error", err)
-						d.notifier.Notify("Could not open Deej", err.Error())
-					}
-
-				// Request a fresh COM connection without restarting deej or
-				// touching the independent Windows audio session owner.
-				case <-reconnectController.ClickedCh:
-					logger.Info("Manual controller reconnect requested")
-					d.serial.Reconnect()
-
-				// refresh sessions
-				case <-refreshSessions.ClickedCh:
-					logger.Info("Refresh sessions menu item clicked, triggering session map refresh")
-
-					// performance: the reason that forcing a refresh here is okay is that users can't spam the
-					// right-click -> select-this-option sequence at a rate that's meaningful to performance
+			for action := range actions {
+				switch action {
+				case traySettings:
+					d.openTraySettings()
+				case trayRefresh:
 					d.sessions.refreshSessions(true)
+				case trayReconnect:
+					d.serial.Reconnect()
+				case trayQuit:
+					d.signalStop()
+					return
 				}
 			}
 		}()
-
 		if d.openSettingsOnStart {
-			if err := OpenSettings(filepath.Join(mustWorkingDirectory(), "config.yaml")); err != nil {
-				logger.Warnw("Open interface", "error", err)
-			}
+			d.openTraySettings()
 		}
-
-		// actually start the main runtime
 		onDone()
 	}
-
-	onExit := func() {
-		logger.Debug("Tray exited")
+	if d.runPlatformTray(ready) {
+		return
 	}
 
-	// start the tray icon
-	logger.Debug("Running in tray")
-	systray.Run(onReady, onExit)
+	// Keep the upstream menu for Linux and as a Windows fallback.
+	systray.Run(func() {
+		systray.SetTemplateIcon(trayIcon, trayIcon)
+		systray.SetTitle("deej")
+		systray.SetTooltip("deej")
+		settings := systray.AddMenuItem("Settings...", "Configure sliders and connection")
+		settings.SetIcon(icon.EditConfig)
+		refresh := systray.AddMenuItem("Re-scan audio sessions", "Refresh audio sessions")
+		refresh.SetIcon(icon.RefreshSessions)
+		reconnect := systray.AddMenuItem("Reconnect controller", "Reopen the configured COM port")
+		if d.version != "" {
+			systray.AddSeparator()
+			systray.AddMenuItem(d.version, "").Disable()
+		}
+		systray.AddSeparator()
+		quit := systray.AddMenuItem("Quit", "Stop deej and quit")
+		actions := make(chan trayAction)
+		go func() {
+			for {
+				select {
+				case <-settings.ClickedCh:
+					actions <- traySettings
+				case <-refresh.ClickedCh:
+					actions <- trayRefresh
+				case <-reconnect.ClickedCh:
+					actions <- trayReconnect
+				case <-quit.ClickedCh:
+					actions <- trayQuit
+					return
+				}
+			}
+		}()
+		ready(actions)
+	}, func() { logger.Debug("Tray exited") })
+}
+
+func (d *Deej) openTraySettings() {
+	if err := OpenSettings(filepath.Join(mustWorkingDirectory(), "config.yaml")); err != nil {
+		d.logger.Warnw("Open interface", "error", err)
+		d.notifier.Notify("Could not open Deej", err.Error())
+	}
 }
 
 func (d *Deej) stopTray() {
-	d.logger.Debug("Quitting tray")
-	systray.Quit()
+	if d.closeTray != nil {
+		d.closeTray()
+	} else if _, disabled := os.LookupEnv(envNoTray); !disabled {
+		systray.Quit()
+	}
 }
 
 func mustWorkingDirectory() string { directory, _ := os.Getwd(); return directory }
