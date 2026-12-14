@@ -12,13 +12,13 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   preview.on('pageerror',e=>errors.push(e.message));
   await preview.evaluate(()=>{
    const mapping={0:['master'],1:['spotify.exe'],2:['discord.exe'],3:['chrome.exe'],4:['steam.exe']};
-   const profile={slider_mapping:mapping,display:{view:'mixer',labels:Array(5).fill('')},buttons:Array.from({length:4},(_,slider)=>({kind:'mute_slider',slider,value:''}))};
+   const profile={slider_mapping:mapping,display:{view:'mixer',flip:false,focus_seconds:2,labels:Array(5).fill('')},buttons:Array.from({length:4},(_,slider)=>({kind:'mute_slider',slider,value:''}))};
    window.calls=[];
    window.chrome={webview:{postMessage:msg=>{
     const {id,method,params}=JSON.parse(msg);
     let result;
-    if(method==='initial')result={settings:{...structuredClone(profile),controller:'esp32s3',profiles:[{...structuredClone(profile),name:'Studio'}],noise_reduction:'default'},version:'test',revision:'1'};
-    if(method==='status')result={live:!window.offline,status:{serial:{connected:true,last_frame:new Date().toISOString(),positions:[.82,.56,.38,.24,.71]},audio:{config_revision:'1',targets:['firefox.exe'],panel:{token:'token',channels:[.72,.25,0,.045,.55].map((peak,i)=>({active:true,muted:i===2,peak,hold:peak}))}}}};
+    if(method==='initial')result={settings:{...structuredClone(profile),controller:'esp32s3',profiles:[{...structuredClone(profile),name:'Studio'}],noise_reduction:'default'},version:'dev-precision-settings',revision:'1'};
+    if(method==='status')result={live:!window.offline,status:{serial:{connected:true,port:'Deej S3',panel_feedback:true,display_style:true,display_pages:true,custom_saver:true,last_frame:new Date().toISOString(),positions:[.82,.56,.38,.24,.71]},audio:{config_revision:'1',targets:['firefox.exe'],panel:{token:'token',channels:[.72,.25,0,.045,.55].map((peak,i)=>({active:true,muted:i===2,peak,hold:peak}))}}}};
     if(method==='panel')window.calls.push(params);
     if(method==='levels' && window.stream)result={connected:true,last_frame:new Date().toISOString(),positions:[.42,.56,.38,.24,.71],panel:{token:'token',channels:[]}};
     queueMicrotask(()=>window.deejReceive({id,result}));
@@ -33,6 +33,15 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   if(process.env.UI_SCREENSHOT_DIR){
    await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});
    await preview.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'precision.png')});
+   await preview.setViewportSize({width:1060,height:730});
+   await preview.locator('#edit-mixer').click();
+   for(const id of ['mixer','device','s3','diagnostics']){
+    await preview.locator('[data-page="'+id+'"]').click();
+    await preview.evaluate(()=>document.getAnimations().forEach(a=>a.finish()));
+    await preview.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'precision-'+id+'.png')});
+   }
+   await preview.locator('[data-page="mixer"]').click();
+   await preview.locator('#show-panel').click();
   }
   for(const [width,height] of [[1180,810],[880,610],[786,540],[590,406]]){
    await preview.setViewportSize({width,height});
@@ -280,6 +289,12 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
     if(await page.locator('html').getAttribute('data-theme')!==mode)await page.locator('#theme').click();
     for(const id of ['mixer','device','s3','diagnostics']){
      await page.locator('[data-page="'+id+'"]').click();
+     assert.deepEqual(await page.locator('.nav-item.active').evaluate(el=>{
+      const style=getComputedStyle(el,'::before');
+      return [style.backgroundColor,style.position,style.width];
+     }),['rgb(255, 87, 0)','absolute','4px']);
+     if(id==='mixer')assert.equal(await page.locator('#pickup').evaluate(el=>getComputedStyle(el).appearance),'none');
+     assert.equal(await page.locator('.brand').evaluate(el=>getComputedStyle(el,'::after').width),'11px');
      const metrics=await page.evaluate(()=>({
       width:document.querySelector('main').clientWidth,content:document.querySelector('main').scrollWidth,
       footer:document.querySelector('footer').getBoundingClientRect().bottom,height:innerHeight

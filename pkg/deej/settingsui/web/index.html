@@ -3,6 +3,7 @@
 <body class="front">
 <svg class="symbols" aria-hidden="true"><defs>
 <symbol id="sliders" viewBox="0 0 24 24"><path d="M5 3v8m0 4v6M12 3v3m0 4v11M19 3v12m0 4v2M2 11h6M9 6h6m1 9h6"/></symbol>
+<symbol id="display" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 16h2m3 0h2m3 0h2"/></symbol>
 <symbol id="plug" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0zm6 10v4"/></symbol>
 <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h4l3-8 6 16 3-8h4"/></symbol>
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
@@ -12,11 +13,11 @@
 </defs></svg>
 <div class="shell">
 <aside>
- <div class="brand"><div class="brand-mark"><svg><use href="#sliders"/></svg></div><span>deej<span class="brand-dot">.</span></span></div>
+ <div class="brand">deej</div>
  <nav aria-label="Main navigation">
   <button class="nav-item active" data-page="mixer" aria-current="page"><svg><use href="#sliders"/></svg>Mixer</button>
   <button class="nav-item" data-page="device"><svg><use href="#plug"/></svg>Device settings</button>
-  <button class="nav-item" data-page="s3"><svg><use href="#sliders"/></svg>Display &amp; buttons</button>
+  <button class="nav-item" data-page="s3"><svg><use href="#display"/></svg>Display &amp; buttons</button>
   <button class="nav-item" data-page="diagnostics"><svg><use href="#pulse"/></svg>Diagnostics</button>
  </nav>
  <div class="sidebar-bottom"><div class="engine-state"><span class="dot" id="engine-dot"></span><span id="engine-state">Checking mixer</span></div><span class="version" id="version">Deej</span></div>
