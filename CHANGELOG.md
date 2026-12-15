@@ -2,14 +2,26 @@
 
 Notable user-facing changes to the Windows 11 edition of deej.
 
-## Unreleased
+## [1.2.0] - 2026-12-15
 
-- Added custom GIF import, converted playback preview, automatic transfer to compatible S3 firmware, and a bundled Dusk animation.
+### Windows
 
+- Added a five-channel front panel with live peak and hold meters, mute buttons and target selection.
+- Added Silver and Graphite themes across the mixer, Settings and the tray, with a saved preference.
+- Improved foreground-app targeting during focus changes and profile reloads. Reused the Windows enumeration callback.
+- Removed the settings copy from status reports, rejected stale snapshots and added local crash reports accessible from Diagnostics.
+- Added a wiring diagram, parts list, setup checks and screenshots for the new interface.
+
+- Added custom GIF import, converted playback preview, automatic transfer to compatible S3 firmware, and nine bundled animations.
 - Added named mixer profiles, optional volume pickup and independent endpoint calibration for five S3 sliders.
 - Updated Mixer and Display & buttons with compact assignments, Windows levels and playback device feedback.
 - Added calibrated panel readouts, temporary output names and GIF timing and memory diagnostics on compatible firmware.
 - Fixed percentage rounding, stale USB events after reconnect and edits being marked saved while an earlier save was pending.
+
+### ESP32-S3
+
+- Separated display writes from fader sampling and filtered isolated spikes during GIF playback. Added repeatable tests for spikes, endpoints and wake-up.
+- Kept the five-fader, four-button GMT147SPI wiring unchanged.
 
 ## [1.1.1] - 2026-12-08
 

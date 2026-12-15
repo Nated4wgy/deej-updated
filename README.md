@@ -2,100 +2,117 @@
 
 # Deej for Windows 11
 
-Deej lets you control Windows audio with physical sliders. The portable Windows app includes the tray mixer and Settings in one `deej.exe`. It supports the five-slider ESP32-S3 controller below and classic Arduino serial controllers. [Based on Omri Harel's Deej](https://github.com/omriharel/deej).
+Control Windows audio from your desk. Give a game, a voice call and a music player their own physical faders, then switch from speakers to headphones with a button. One portable Windows app runs the mixer and opens Settings.
 
-[Download the latest release](https://github.com/Nated4wgy/deej-updated/releases/latest) · [Hardware and wiring](#esp32-s3-hardware) · [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md)
-
-## Desktop themes
+[Download the latest release](https://github.com/Nated4wgy/deej-updated/releases/latest) · [Get started](#get-started) · [Bill of materials](#bill-of-materials) · [S3 wiring](#wiring) · [Original Arduino diagram](https://github.com/omriharel/deej/blob/master/assets/schematic.png) · [Changelog](CHANGELOG.md)
 
 | Silver · Light mode | Graphite · Dark mode |
 | --- | --- |
-| ![Silver mixer with five channels](assets/deej-silver.jpg) | ![Graphite mixer with five channels](assets/deej-graphite.jpg) |
+| [![Silver mixer](assets/deej-silver.jpg)](assets/deej-silver.jpg) | [![Graphite mixer](assets/deej-graphite.jpg)](assets/deej-graphite.jpg) |
 
-Open the gear on the front panel and use the button at the top right of Settings to switch themes. The choice applies to the front panel, Settings and the Windows tray menu. Deej saves it in `.deej-theme` beside `config.yaml`. The controller display has its own colours under **Display & buttons**.
-
-These screenshots show the development build with sample levels. The latest published release may look different.
+Both screenshots use the same sample mix. Channel 3 is muted. The orange square beside **deej** stays the same in both themes.
 
 ## Get started
 
-1. Download `deej-windows-amd64.zip` and extract it to a writable folder such as `Documents\deej`. To upgrade, copy your existing `config.yaml` beside the new `deej.exe`.
-2. Close the previous mixer, plug in your controller with a USB data cable, and run `deej.exe`. The mixer runs in the Windows tray.
-3. In **Device settings**, choose **Deej S3 (USB)** for the ESP32-S3 or **Serial (COM port)** for a classic controller. Serial users also enter their COM port and firmware baud rate.
-4. Assign Windows audio targets to the sliders, select **Save changes**, and move each slider to check its direction and range.
+1. Extract **`deej-windows-amd64.zip`** to a writable folder such as `Documents\deej`. Keep the files together. Windows needs the [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) for Settings.
+2. **Upgrading?** Quit the old mixer from its tray menu. Back up the old folder, then copy `config.yaml`, `savers\` and `.deej-theme` if present into the new folder. Keep the new executable. If you use **Start with Windows**, check it again after moving folders.
+3. Plug in your controller and run `deej.exe`. Open the gear and select **Device settings**. For a new board, [wire and flash it first](#esp32-s3-hardware).
+   - **Deej S3 (USB)** uses the board's native USB connector and discovers the controller by USB identity.
+   - **Serial (COM port)** supports original Arduino builds. Select the COM port and baud rate used by the sketch. Check the port again if Windows reassigns it.
+4. In **Mixer**, select **Add target** for each slider. Try **Master volume** on the first and a playing application on the second. Select **Save changes**, then move each slider separately.
+5. Return to **Front panel**. Closing the window leaves the mixer in the tray. From the tray you can reopen Settings, re-scan audio sessions, reconnect the controller or quit.
 
-Settings uses Microsoft Edge WebView2, normally included with Windows 11. The mixer can run in the background while Settings is closed. [WebView2 download](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+## Using the mixer
+
+The front panel shows five physical positions, peak and hold meters, mute buttons and target selectors. Use the gear for detailed assignments. In Settings the top-right button switches between **Silver** and **Graphite**. The tray follows on its next opening. The S3 display has its own colour controls.
+
+| Control | What it does |
+| --- | --- |
+| Targets | Control master volume, microphone, system sounds, a named audio device, one or more apps, the foreground app or sessions without their own assignment. |
+| Profiles | **Save as…** captures mappings, buttons and display settings. Choose a profile to load it, **Update** to replace it and **Save changes** to apply edits. **Revert** discards pending changes. |
+| Volume pickup | Wait until a fader reaches or crosses the current Windows volume before taking control. Grouped sessions pick up independently. Off by default. |
+| Slider calibration | In **Device settings**, move each S3 fader to both stops. Wait for stable readings, then capture **Set low** and **Set high**. **Reset** returns to 0–1000. Calibration, pickup and connection settings stay with the controller across profiles. |
+| Behaviour | Invert the fader bank, adjust noise reduction and choose whether Deej starts with Windows. |
+| Diagnostics | Check the connection, audio targets, recent apply times and, with compatible firmware, GIF timing and free memory. Apply time excludes the controller, USB and audible playback delay. |
+
+## Display and buttons
+
+Open **Display & buttons** with the S3 selected. Pick Mixer, Slider detail, Connection status, Shortcuts or Microphone. Set labels, colours, screen rotation and how long the large value appears after moving a slider. Use **Flip screen 180°** for an upside-down landscape panel.
+
+Assign each of the four buttons independently. A button can mute a fader group or a single target, open an application or URL, send Play/Pause, cycle display pages, or toggle between two Windows playback devices. For headphones and speakers, choose both outputs while connected and save.
+
+### GIF screensaver
+
+1. Select **Choose GIF…** and open a file from the bundled [Screensavers](assets/screensavers) folder or choose your own. Try [Gravity Test](assets/screensavers/Gravity%20Test.gif) or [Five More Minutes](assets/screensavers/Five%20More%20Minutes.gif).
+2. Check the converted preview. Short loops with simple shapes work best. Deej fits the animation into 80 × 42 pixels and scales it up on the panel.
+3. Set the delay in seconds and **Save changes**. Zero disables the screensaver. The app transfers the converted loop to compatible S3 firmware. The nine originals are also available in `deej-screensavers.zip`.
+
+Keep the converted `savers\` folder with your config. The separate `Screensavers\` folder contains the GIF originals. [Conversion limits and storage](docs/esp32s3.md#custom-gifs)
 
 ## ESP32-S3 hardware
 
-| Quantity | Part | What to look for |
-| ---: | --- | --- |
-| 1 | ESP32-S3 development board | The tested build uses a Hailege DevKitC-style board sold as N16R8, with native USB and a separate USB-to-UART connector. Match the GPIO names on your board. |
-| 5 | Linear slide potentiometers | B103-style faders, 60 mm travel. The V6 source uses 71 mm mounting centres. Check your faders before printing. |
-| 4 | Momentary tactile switches | Normally open switches with caps that reach the plungers when the lid is fitted. |
-| 1 | GMT147SPI TFT display | 1.47-inch ST7789 SPI module. The panel is 172 × 320 pixels and Deej renders at 320 × 172 in landscape. |
-| 1 | USB data cable | Connect to native USB during normal use. Use USB-to-UART to flash over a COM port. |
-| 1 | Enclosure | V6 printed lid and base with the cable opening on the left when seen from outside the rear. The lid uses editable Barlow lettering with a flush 0.6 mm inlay. |
+This is the five-fader, four-button build with the 1.47-inch GMT147SPI display. For the classic Nano/Uno design, use [Omri Harel’s original wiring diagram](https://github.com/omriharel/deej/blob/master/assets/schematic.png) or the [local copy](assets/schematic.png). **The classic 5 V fader rail must be disconnected before connecting faders to the S3.**
 
-The pin map below follows the [Deej S3 firmware](arduino/deej-s3/deej-s3.ino). Check the [Espressif board pinout](https://documentation.espressif.com/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html) for your board layout and the [GMT147SPI pinout](https://manuals.plus/ae/1005008102726341) for the display markings.
+### Bill of materials
+
+| Qty | Part | Specification and fit |
+| ---: | --- | --- |
+| 1 | ESP32-S3 development board | [Hailege DevKitC-style N16R8](https://www.amazon.co.uk/dp/B0CJY4HNGL), 16 MB flash, native USB and separate USB-to-UART. Check the labels and board revision. |
+| 5 | [B103 linear faders](https://www.aliexpress.com/item/1005012483628294.html) | 10 kΩ linear, 60 mm travel, 75 mm body and **71 mm threaded hole centres** for V6. The 70 mm dimension on the drawing is terminal spacing. |
+| 5 | Fader caps | Match the stem dimensions of your faders. |
+| 1 | [GMT147SPI display](https://www.amazon.co.uk/dp/B07VQCVKWC) | ST7789 SPI, 172 × 320 pixels, mounted landscape for 320 × 172. Check the PCB outline and header clearance. |
+| 4 | Normally open momentary switches | V6 models a 6 × 6 mm body and 4.3 mm unpressed height. Check the actual plunger reach and mounting arrangement. |
+| 1 set | Hook-up wire, connectors and insulation | Allow for shared 3V3 and GND connections, five wipers, four switch inputs and five SPI control/data lines. |
+| 1 | USB data cable | Match the native USB connector. A charge-only cable cannot carry mixer data. |
+| Optional | [V6 enclosure](hardware/enclosure/fit-v6-final/README.md) and fasteners | Printed lid, base and button parts. Ten M2 × 0.4 fader screws if using both mounts. Check screw length, switch supports and case fixings on your parts. |
+
+Product links identify the build references. Confirm the selected variant before ordering. The [OpenSCAD model](hardware/enclosure/fit-v6-final/deej-2-case.scad) uses an estimated display PCB footprint. Print the USB fit test and check that the cable, screen, screw posts and switches clear before printing the full case. The editable lettering uses a flush 0.6 mm inlay.
 
 ### Wiring
 
-Unplug USB before wiring. Connect the board, display, every fader and every switch to a common ground. Use the S3 board's **3V3** supply for the faders. Read the GPIO number printed on the board when connecting each wire.
+Unplug USB and any other supply first. Read **GPIO numbers** from the board silkscreen. All GND connections below are electrically common. Use **3V3** for the fader tracks and the tested display. Leave GPIO19 and GPIO20 free for native USB.
 
-| Part | Signal or terminal | Connect to |
+[![S3 circuit diagram with five faders, four switches and the SPI display](assets/deej-s3-wiring.svg)](assets/deej-s3-wiring.svg)
+
+[Open the scalable diagram](assets/deej-s3-wiring.svg) · [Firmware pin definitions](arduino/deej-s3/deej-s3.ino) · [Espressif header reference](https://documentation.espressif.com/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html)
+
+| Part | Terminal | ESP32-S3 connection |
 | --- | --- | --- |
-| Sliders 1–5 | Wipers in order | GPIO4, GPIO5, GPIO6, GPIO7, GPIO8 |
-| Every slider | Outer terminals | 3V3 and GND |
-| TFT | VCC / VDD | 3V3 on the tested module |
-| TFT | GND | GND |
+| Faders S1, S2, S3, S4, S5 | Wipers, in order | GPIO4, GPIO5, GPIO6, GPIO7, GPIO8 |
+| Each fader | Two ends of the same resistive track | 3V3 and GND |
+| Buttons B1, B2, B3, B4 | One contact, in order | GPIO15, GPIO16, GPIO17, GPIO18 |
+| Each button | Other contact | GND |
+| TFT | VCC / VDD and GND | 3V3 and common GND |
 | TFT | SCL / SCK / CLK | GPIO12 |
 | TFT | SDA / DIN / MOSI | GPIO11 |
 | TFT | CS | GPIO10 |
 | TFT | DC / A0 | GPIO13 |
 | TFT | RES / RST | GPIO14 |
-| TFT | BL / BLK | Follow the module's backlight specification |
-| Buttons 1–4 | One contact in order | GPIO15, GPIO16, GPIO17, GPIO18 |
-| Every button | Other contact | GND |
+| TFT | BL / BLK | No firmware GPIO. Leave open until the module’s backlight requirements are confirmed. |
 
-- The slider wiper is the moving contact. Swap its two outer connections if a single slider reads backwards. For a reversed bank, use **Invert sliders** in Settings.
-- The button inputs use internal pull-ups. On four-leg switches, use a contact from each electrically separate pair.
-- The TFT uses SDA as SPI data. When a supported module documents BL as an active-high input or a current-limited backlight supply, follow its specified connection. The firmware has no backlight GPIO assignment. Check shared GND first if the panel stays blank.
-- GPIO19 and GPIO20 carry native USB. Keep them free for the controller connection. [Wiring and first-test guide](docs/esp32s3.md).
+**Faders.** With power disconnected, find the two terminals that stay near 10 kΩ throughout travel. The wiper varies in resistance to each end. On a dual-track part, use all three contacts from one track and leave the second track isolated. Swap the track ends if one fader reads backwards.
 
-### Flash and first test
+**Buttons.** The firmware enables internal pull-ups and reads a press when the input goes low. On four-leg switches, choose two pins that show continuity only while pressed. A permanently connected pair will hold the input low.
 
-Download `deej-esp32s3.zip` from the release. Use the [S3 firmware guide](docs/esp32s3.md#build-and-upload) to choose the image for your board. Boards with the XMC recovery bootloader use the application image at `0x10000` over USB-to-UART. The [XMC recovery guide](hardware/esp32s3-xmc-207018/README.md) covers the affected flash chip and its boot-loop symptom.
+**Display.** SDA carries SPI data. No MISO connection is needed. Check the [module markings](https://manuals.plus/ae/1005008102726341) against your PCB. BL can vary between modules. Follow the exact board specification and keep a raw LED off the GPIOs. For a blank screen, check the common ground first.
 
-After flashing, connect the native USB port and select **Deej S3 (USB)** in Settings. Check the five sliders and four buttons individually, then run a sleep/wake check. The classic serial option uses the [Arduino example sketch](arduino/deej-5-sliders-vanilla) and its configured COM port and baud rate.
+### Flash and check the build
 
-### Print the enclosure
-
-![V6 lid showing five slider slots, four button openings and the landscape display window](hardware/enclosure/fit-v6-final/lid-preview.png)
-
-The final V6 OpenSCAD source includes the font and outputs for the lid, lettering, base, rear USB fit test and label sample. Check the board, TFT PCB, fader holes and switch heights against the model before printing a full case. [Enclosure source and print guide](hardware/enclosure/fit-v6-final/README.md).
-
-## Mixer, display and buttons
-
-Map a slider to master volume, the microphone, Windows sounds, one or more apps, the foreground app or unmapped audio sessions. The mixer shows live positions. Use the Diagnostics page for connection details and recent audio-apply timing.
-
-On the S3, **Display & buttons** lets you choose the Mixer, Slider detail, Connection status, Shortcuts or Microphone page. You can set colours and labels, flip the panel 180°, choose how long slider detail stays up, and set the idle timer for the GIF screensaver.
-
-In the development build, use **Display & buttons → Choose GIF…** to preview your own animation. Open the **Screensavers** folder next to deej.exe and choose one of the [nine included loops](assets/screensavers), then set the delay and select **Save changes**. Try [Gravity Test](assets/screensavers/Gravity%20Test.gif) for the mischievous cat or [Five More Minutes](assets/screensavers/Five%20More%20Minutes.gif) for the sleepy one. Custom playback needs matching firmware. Copy the **savers** folder with your configuration when moving the app. [GIF limits and storage](docs/esp32s3.md#custom-gifs).
-
-Each button can mute a slider or individual target, open an app or website, send Play/Pause, cycle display pages or switch between two Windows playback devices.
-
-### Mixer profiles and calibration (development build)
-
-- In **Mixer**, use **Save as…** to capture slider targets, buttons and display settings. Choose a profile to load it into the editor. **Update** replaces the selected snapshot. **Save changes** applies the edits and writes the profiles to disk. **Revert** discards pending edits.
-- **Volume pickup** is optional and off by default. When enabled, a slider must reach or cross the current Windows level before taking control. Grouped sessions pick up independently. When a single shared level is available, Mixer shows it alongside a different physical position.
-- Under **Device settings → Slider calibration**, move each S3 fader to its stops and use **Set low** and **Set high** for the lower and higher raw readings. Wait for the number to settle before capturing it. Save and check both ends. **Reset** restores the full 0–1000 range. Calibration, pickup and connection settings stay with the controller across profiles.
-- The matching S3 firmware uses the same calibration for the detail view, briefly shows the new Windows playback name and reports GIF timing and free heap in **Diagnostics**. The current firmware can still use the Windows mixer features. [Test checklist](docs/roadmap.md#3-mixer-controls-and-bench-checks).
+1. With power off, check for a short between 3V3 and GND and verify each wire against the diagram.
+2. Use the matching `deej-esp32s3.zip` and [build and upload instructions](docs/esp32s3.md#build-and-upload). If the board already has the XMC recovery bootloader, [update only the application at 0x10000](docs/esp32s3.md#updating-a-board-with-the-xmc-recovery-bootloader). Preserve the working bootloader and partition table. [XMC recovery guide](hardware/esp32s3-xmc-207018/README.md)
+3. Connect native USB with BOOT released. Confirm that Diagnostics reports a connected controller. Move S1 through S5 one at a time and check both endpoints. Calibrate as needed.
+4. Assign an easy-to-observe action such as cycling display pages to each button while testing. Check one action per press, then save your preferred assignments.
+5. Check the display orientation, run a GIF with the faders still and verify stable levels. Test USB reconnection and sleep/wake before closing the case.
 
 ## Settings and recovery
 
-Settings writes `config.yaml` alongside the executable. Existing scalar and list slider mappings work, and the app backs up the previous valid config in `config.yaml.bak`. [Settings and running modes](docs/unified-app.md).
+Settings writes `config.yaml` beside the executable and preserves the previous valid configuration as `config.yaml.bak`. The desktop theme lives in `.deej-theme`. [Running modes and recovery](docs/unified-app.md) · [Sleep and wake](docs/windows11-sleep-wake.md) · [Test history](docs/validation.md)
 
-The S3 reconnects by its USB identity. Classic serial controllers use their configured COM port. For a classic controller that reappears under a different COM number, select its new port in Settings. [Sleep/wake guide](docs/windows11-sleep-wake.md) · [Validation and hardware test results](docs/validation.md).
+The mixer writes a live snapshot to `logs/status.json` beside the configuration. It includes audio session names, device identifiers, slider positions, meter readings and diagnostic messages. The settings window ignores snapshots older than three seconds. The tray mixer removes the file on a clean exit and clears any leftover copy when it next starts. Check log files for personal information before sharing them.
+
+To remove the portable app, turn off **Device settings → Start with Windows**, save, then quit Deej from the tray. This clears the current user's `DeejUpdated` startup entry. Keep `config.yaml`, its backups and the `savers` directory if you plan to restore your setup. The `Screensavers` folder contains the original GIFs.
+
+**Diagnostics → Open logs folder** opens the local logs. If the mixer or Settings encounters an unhandled Go panic, look in `logs/crashes` for its stack trace. The filename records the component, UTC launch time and version. Each component keeps the last three nonempty reports on its next start and removes unused empty files. An empty file for the running process is normal. These logs stay on your PC and can contain file paths or other private details. Power loss and forced termination may leave no report.
 
 ## Build from source
 
@@ -113,11 +130,3 @@ The build puts the Windows executable, starter config and checksums in `bin`. Th
 ## License
 
 Deej is based on [Omri Harel's original project](https://github.com/omriharel/deej) and distributed under the [MIT License](LICENSE). The enclosure includes a [SIL Open Font License](hardware/enclosure/fit-v6-final/fonts/OFL.txt) for Barlow. Other dependencies are listed in [Third-party notices](THIRD-PARTY-NOTICES.txt).
-
-## Local data and removal
-
-The mixer writes a live snapshot to `logs/status.json` beside the configuration. It includes audio session names, device identifiers, slider positions, meter readings and diagnostic messages. The settings window ignores snapshots older than three seconds. The tray mixer removes the file on a clean exit and clears any leftover copy when it next starts. Check log files for personal information before sharing them.
-
-To remove the portable app, turn off **Device settings → Start with Windows**, save, then quit Deej from the tray. This clears the current user's `DeejUpdated` startup entry. Keep `config.yaml`, its backups and the `savers` directory if you plan to restore your setup. The `Screensavers` folder contains the original GIFs.
-
-**Diagnostics → Open logs folder** opens the local logs. If the mixer or Settings encounters an unhandled Go panic, look in `logs/crashes` for its stack trace. The filename records the component, UTC launch time and version. Each component keeps the last three nonempty reports on its next start and removes unused empty files. An empty file for the running process is normal. These logs stay on your PC and can contain file paths or other private details. Power loss and forced termination may leave no report.

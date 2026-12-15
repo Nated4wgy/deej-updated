@@ -1,21 +1,25 @@
-# Deej for Windows 11 v1.1.1
+# Deej for Windows 11 v1.2.0
 
-This release packages the tested Windows mixer and ESP32-S3 firmware with the final V6 enclosure source, hardware parts list and wiring table. The V6 lid has smaller, aligned Barlow lettering with a flush two-colour inlay. The rear USB cutout lines up with the left connector when viewed from outside the case.
+The front panel shows all five faders, peak and hold meters, mute controls and app assignments. Switch between Silver and Graphite from the gear menu. The Windows tray follows the same theme.
+
+- Save named profiles, calibrate individual S3 sliders and enable volume pickup to avoid sudden changes when taking control.
+- Import and preview a GIF, then transfer it to the S3. Nine animations are included.
+- The matching firmware separates SPI writes from fader sampling and rejects isolated input spikes during GIF playback.
+- Foreground app switching and reconnect handling have been updated. Diagnostics now links to local crash reports.
 
 ## Downloads
 
-| File | Contents |
+| Archive | Use |
 | --- | --- |
-| `deej-windows-amd64.zip` | Portable `deej.exe`, starter configuration and checksums. |
-| `deej-esp32s3.zip` | S3 firmware images, wiring and flashing guide, and checksums. |
-| `deej-enclosure-v6-source.zip` | OpenSCAD source, bundled Barlow font, preview and instructions for the lid, base and fit tests. |
+| `deej-windows-amd64.zip` | Portable app, starter configuration, nine GIFs and checksums |
+| `deej-esp32s3.zip` | Firmware, checksums and instructions for the S3 build |
+| `deej-screensavers.zip` | Just the nine original animations |
+| `deej-enclosure-v6-source.zip` | Editable OpenSCAD case, font and fit tests |
 
-## Upgrading
+## Upgrade
 
-Extract the Windows ZIP into a writable folder and copy your existing `config.yaml` beside `deej.exe`. Close the previous mixer before starting the new one. The firmware source matches v1.1.0, so an S3 already running that firmware can keep it. For a board using the XMC recovery bootloader, follow the application-only update instructions if you need to flash it.
+Quit the old mixer. Extract the Windows archive into a new folder and copy over your existing `config.yaml`, `savers` folder and `.deej-theme` if present. Check Start with Windows after moving the executable.
 
-## Verified
+Desktop themes work without reflashing. Use the matching S3 firmware for custom GIF playback, panel feedback and the fader fix. Classic Arduino controllers continue to use the serial setting. **If your board uses the XMC recovery bootloader, flash only the application at 0x10000.** [S3 flash guide](https://github.com/Nated4wgy/deej-updated/blob/v1.2.0/docs/esp32s3.md#build-and-upload)
 
-The tested S3 recovered through repeat sleep and wake, USB replugging across ports and controller resets. The 7 December overnight sleep test also passed and the device kept working afterwards. The final editable lid project sliced in two colours using the Bambu Lab A1 0.4 mm preset. The physical output-switch action still has a separate bench check.
-
-[Hardware and wiring](https://github.com/Nated4wgy/deej-updated/blob/v1.1.1/README.md#esp32-s3-hardware) · [Full changelog](https://github.com/Nated4wgy/deej-updated/blob/v1.1.1/CHANGELOG.md) · [Roadmap](https://github.com/Nated4wgy/deej-updated/blob/v1.1.1/docs/roadmap.md)
+[Setup and parts list](https://github.com/Nated4wgy/deej-updated/blob/v1.2.0/README.md#bill-of-materials) · [S3 wiring diagram](https://github.com/Nated4wgy/deej-updated/blob/v1.2.0/assets/deej-s3-wiring.svg) · [Original Arduino diagram](https://github.com/omriharel/deej/blob/master/assets/schematic.png) · [Full changelog](https://github.com/Nated4wgy/deej-updated/blob/v1.2.0/CHANGELOG.md)

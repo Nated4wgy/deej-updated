@@ -5,6 +5,7 @@
 #include <AnimatedGIF.h>
 #include "saver_gif.h"
 #include "custom_saver.h"
+#include "slider_history.h"
 #include <SPI.h>
 #include <USB.h>
 #include <USBHID.h>
@@ -100,6 +101,12 @@ QueueHandle_t displayQueue;
 QueueHandle_t styleQueue;
 QueueHandle_t pageQueue, saverQueue;
 SemaphoreHandle_t saverLock;
+SemaphoreHandle_t scanLock;
+SliderHistory history[sliders];
+// Accessed only under scanLock. Give the analog inputs time to settle
+// after a burst of display traffic, including the first frame.
+bool pixelsWritten = false;
+uint32_t lastPixels = 0;
 CustomSaver custom;
 uint32_t saverToken = 0;
 std::atomic<uint32_t> saverStatus{0};
@@ -265,7 +272,8 @@ void setup() {
   pageQueue = xQueueCreate(1, sizeof(PageReport));
   saverQueue = xQueueCreate(1, sizeof(SaverChunk));
   saverLock = xSemaphoreCreateMutex();
-  if (displayQueue) xTaskCreate(runDisplay, "display", 4096, nullptr, 1, nullptr);
+  scanLock = xSemaphoreCreateMutex();
+  if (displayQueue && scanLock) xTaskCreate(runDisplay, "display", 4096, nullptr, 1, nullptr);
   if (!feedbackQueue) return;
 
   uint8_t mac[6];
@@ -285,7 +293,18 @@ void loop() {
   uint32_t now = millis();
   bool online = feedback.token && now - feedback.received < hostTimeoutMs && tud_mounted() && !tud_suspended();
   uint8_t held = 0;
-  for (int i = 0; i < sliders; ++i) position[i] = readSlider(sliderPins[i]);
+  if (!scanLock || xSemaphoreTake(scanLock, pdMS_TO_TICKS(3)) == pdTRUE) {
+    if (pixelsWritten) {
+      delayMicroseconds(150);
+      pixelsWritten = false;
+    }
+    const bool protect = (saverStatus.load(std::memory_order_relaxed) & 0x010000) ||
+                         (lastPixels && millis() - lastPixels < 150);
+    for (int i = 0; i < sliders; ++i) {
+      position[i] = history[i].accept(readSlider(sliderPins[i]), protect);
+    }
+    if (scanLock) xSemaphoreGive(scanLock);
+  }
   for (int i = 0; i < buttons; ++i) {
     button[i].scan(digitalRead(buttonPins[i]) == LOW, now, online);
     if (button[i].pressed) held |= 1 << i;

@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 902" width="1200" height="902" font-family="Segoe UI, Arial, sans-serif" font-size="20" fill="#20252b">
+<title>Deej S3 wiring • five faders, four buttons and GMT147SPI</title>
+<desc>Use the ESP32-S3 GPIO labels. Every fader goes between 3V3 and GND. Wipers go to GPIO4 through 8. Switches go from GPIO15 through 18 to ground. The display uses 12 for clock, 11 for data, 10 for CS, 13 for DC and 14 for reset.</desc>
+<rect width="1200" height="902" rx="18" fill="#eef0f2"/>
+<path fill="#20252b" d="M0 0h1200v105H0z"/>
+<path fill="#eb6c37" d="M37 30h16v16H37z"/>
+<text x="68" y="48" font-size="33" font-weight="700" fill="white">Deej S3   /   Wiring</text>
+<text x="37" y="82" fill="#dae0e6">Use the GPIO numbers printed on the board. This is a circuit diagram, not a header layout.</text>
+<g fill="white" stroke="#c6ccd2"><rect x="24" y="128" width="1152" height="320" rx="12"/><rect x="24" y="468" width="526" height="362" rx="12"/><rect x="570" y="468" width="606" height="362" rx="12"/></g>
+<g font-size="25" font-weight="700"><text x="48" y="168">01   Linear faders</text><text x="48" y="511">02   Momentary buttons</text><text x="596" y="511">03   GMT147SPI  /  ST7789</text></g>
+<text x="1148" y="167" text-anchor="end">One track per fader   ·   Arrow = wiper</text>
+<g stroke-width="4" fill="none"><path stroke="#ba3b18" d="M135 222H1115"/><path stroke="#30353c" d="M135 397H1115"/></g>
+<g font-weight="700"><text x="53" y="229" fill="#ba3b18">3V3</text><text x="53" y="404">GND</text></g>
+<g transform="translate(200 0)">
+<path stroke="#30353c" stroke-width="3" fill="none" d="M0 222v39h-12v98h24v-98H0m0 98v38"/>
+<circle cy="222" r="6" fill="#ba3b18"/><circle cy="397" r="6"/>
+<path stroke="#136685" stroke-width="3" d="M18 310h42"/><path fill="#136685" d="M13 310l16-8v16z"/>
+<text x="65" y="317" fill="#136685" font-weight="700">GPIO4</text><text x="0" y="430" text-anchor="middle">S1</text></g>
+<g transform="translate(410 0)">
+<path stroke="#30353c" stroke-width="3" fill="none" d="M0 222v39h-12v98h24v-98H0m0 98v38"/>
+<circle cy="222" r="6" fill="#ba3b18"/><circle cy="397" r="6"/>
+<path stroke="#136685" stroke-width="3" d="M18 310h42"/><path fill="#136685" d="M13 310l16-8v16z"/>
+<text x="65" y="317" fill="#136685" font-weight="700">GPIO5</text><text x="0" y="430" text-anchor="middle">S2</text></g>
+<g transform="translate(620 0)">
+<path stroke="#30353c" stroke-width="3" fill="none" d="M0 222v39h-12v98h24v-98H0m0 98v38"/>
+<circle cy="222" r="6" fill="#ba3b18"/><circle cy="397" r="6"/>
+<path stroke="#136685" stroke-width="3" d="M18 310h42"/><path fill="#136685" d="M13 310l16-8v16z"/>
+<text x="65" y="317" fill="#136685" font-weight="700">GPIO6</text><text x="0" y="430" text-anchor="middle">S3</text></g>
+<g transform="translate(830 0)">
+<path stroke="#30353c" stroke-width="3" fill="none" d="M0 222v39h-12v98h24v-98H0m0 98v38"/>
+<circle cy="222" r="6" fill="#ba3b18"/><circle cy="397" r="6"/>
+<path stroke="#136685" stroke-width="3" d="M18 310h42"/><path fill="#136685" d="M13 310l16-8v16z"/>
+<text x="65" y="317" fill="#136685" font-weight="700">GPIO7</text><text x="0" y="430" text-anchor="middle">S4</text></g>
+<g transform="translate(1040 0)">
+<path stroke="#30353c" stroke-width="3" fill="none" d="M0 222v39h-12v98h24v-98H0m0 98v38"/>
+<circle cy="222" r="6" fill="#ba3b18"/><circle cy="397" r="6"/>
+<path stroke="#136685" stroke-width="3" d="M18 310h42"/><path fill="#136685" d="M13 310l16-8v16z"/>
+<text x="65" y="317" fill="#136685" font-weight="700">GPIO8</text><text x="0" y="430" text-anchor="middle">S5</text></g>
+<text x="48" y="548">Normally open   ·   Internal pull-ups</text>
+<path stroke="#30353c" stroke-width="4" d="M408 590V766"/>
+<g transform="translate(0 590)">
+<text x="49" y="7" font-weight="700">B1</text><text x="111" y="7" font-weight="700" fill="#136685">GPIO15</text>
+<path d="M201 0h54l47-23M320 0h88" stroke="#30353c" fill="none" stroke-width="3"/>
+<circle cx="255" r="5"/><circle cx="320" r="5"/><circle cx="408" r="5"/></g>
+<g transform="translate(0 643)">
+<text x="49" y="7" font-weight="700">B2</text><text x="111" y="7" font-weight="700" fill="#136685">GPIO16</text>
+<path d="M201 0h54l47-23M320 0h88" stroke="#30353c" fill="none" stroke-width="3"/>
+<circle cx="255" r="5"/><circle cx="320" r="5"/><circle cx="408" r="5"/></g>
+<g transform="translate(0 696)">
+<text x="49" y="7" font-weight="700">B3</text><text x="111" y="7" font-weight="700" fill="#136685">GPIO17</text>
+<path d="M201 0h54l47-23M320 0h88" stroke="#30353c" fill="none" stroke-width="3"/>
+<circle cx="255" r="5"/><circle cx="320" r="5"/><circle cx="408" r="5"/></g>
+<g transform="translate(0 749)">
+<text x="49" y="7" font-weight="700">B4</text><text x="111" y="7" font-weight="700" fill="#136685">GPIO18</text>
+<path d="M201 0h54l47-23M320 0h88" stroke="#30353c" fill="none" stroke-width="3"/>
+<circle cx="255" r="5"/><circle cx="320" r="5"/><circle cx="408" r="5"/></g>
+<text x="430" y="756" font-weight="700">GND</text><text x="48" y="803">Use two contacts that close only when pressed.</text>
+<g transform="translate(0 551)">
+<text x="598" y="7">SCL / SCK / CLK</text><path d="M810 0h192" stroke="#136685" stroke-width="3"/><text x="1030" y="7" fill="#136685" font-weight="700">GPIO12</text></g>
+<g transform="translate(0 584)">
+<text x="598" y="7">SDA / DIN / MOSI</text><path d="M810 0h192" stroke="#136685" stroke-width="3"/><text x="1030" y="7" fill="#136685" font-weight="700">GPIO11</text></g>
+<g transform="translate(0 617)">
+<text x="598" y="7">CS</text><path d="M810 0h192" stroke="#136685" stroke-width="3"/><text x="1030" y="7" fill="#136685" font-weight="700">GPIO10</text></g>
+<g transform="translate(0 650)">
+<text x="598" y="7">DC / A0</text><path d="M810 0h192" stroke="#136685" stroke-width="3"/><text x="1030" y="7" fill="#136685" font-weight="700">GPIO13</text></g>
+<g transform="translate(0 683)">
+<text x="598" y="7">RES / RST</text><path d="M810 0h192" stroke="#136685" stroke-width="3"/><text x="1030" y="7" fill="#136685" font-weight="700">GPIO14</text></g>
+<g transform="translate(0 716)">
+<text x="598" y="7">VCC / VDD</text><path d="M810 0h192" stroke="#ba3b18" stroke-width="3"/><text x="1030" y="7" fill="#ba3b18" font-weight="700">3V3</text></g>
+<g transform="translate(0 749)">
+<text x="598" y="7">GND</text><path d="M810 0h192" stroke="#30353c" stroke-width="3"/><text x="1030" y="7" fill="#30353c" font-weight="700">GND</text></g>
+<text x="598" y="803">BL / BLK    No GPIO. Check module before wiring.</text>
+<text x="36" y="874" font-weight="600">Wire with USB unplugged. Share GND across all parts. Keep 5V off the faders and GPIOs.</text>
+</svg>

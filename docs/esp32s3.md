@@ -1,5 +1,7 @@
 # Deej S3 wiring and first test
 
+[Open the S3 circuit diagram](https://github.com/Nated4wgy/deej-updated/blob/v1.2.0/assets/deej-s3-wiring.svg) · [Bill of materials](https://github.com/Nated4wgy/deej-updated/blob/v1.2.0/README.md#bill-of-materials)
+
 This build is for the Hailege ESP32-S3 DevKitC-style board (listed as N16R8), five passive sliders, four normally open momentary buttons and a 172 × 320 ST7789 SPI module. Confirm the GPIO and display labels on the delivered boards. The numbers here are **GPIO numbers**, not header pin positions.
 
 | Part | Signal | ESP32-S3 |
