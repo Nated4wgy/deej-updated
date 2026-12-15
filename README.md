@@ -1,10 +1,20 @@
-<p align="center"><img src="assets/logo.svg" alt="deej logo" width="86"></p>
+<p align="center"><img src="assets/deej-wordmark.svg" alt="deej" width="225"></p>
 
 # Deej for Windows 11
 
 Deej lets you control Windows audio with physical sliders. The portable Windows app includes the tray mixer and Settings in one `deej.exe`. It supports the five-slider ESP32-S3 controller below and classic Arduino serial controllers. [Based on Omri Harel's Deej](https://github.com/omriharel/deej).
 
 [Download the latest release](https://github.com/Nated4wgy/deej-updated/releases/latest) · [Hardware and wiring](#esp32-s3-hardware) · [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md)
+
+## Desktop themes
+
+| Silver · Light mode | Graphite · Dark mode |
+| --- | --- |
+| ![Silver mixer with five channels](assets/deej-silver.jpg) | ![Graphite mixer with five channels](assets/deej-graphite.jpg) |
+
+Open the gear on the front panel and use the button at the top right of Settings to switch themes. The choice applies to the front panel, Settings and the Windows tray menu. Deej saves it in `.deej-theme` beside `config.yaml`. The controller display has its own colours under **Display & buttons**.
+
+These screenshots show the development build with sample levels. The latest published release may look different.
 
 ## Get started
 

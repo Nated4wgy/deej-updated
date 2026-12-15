@@ -19,6 +19,7 @@ const trayHeader trayAction = 10
 type trayPopup struct {
 	dpi       int32
 	connected bool
+	dark      bool
 	status    string
 	rows      []trayRow
 }
@@ -31,7 +32,7 @@ func newTrayPopup(dpi uint32, version string, connected bool) *trayPopup {
 	if connected {
 		status = "Connected"
 	}
-	return &trayPopup{int32(dpi), connected, status, []trayRow{
+	return &trayPopup{int32(dpi), connected, false, status, []trayRow{
 		{trayHeader, "Deej  •  " + status, "", 56},
 		{traySettings, "Settings", "\uE713", 43},
 		{trayRefresh, "Re-scan audio sessions", "\uE72C", 39},
@@ -130,14 +131,23 @@ func (p *trayPopup) draw(item *win.DRAWITEMSTRUCT) bool {
 		return false
 	}
 	dc, r := item.HDC, item.RcItem
-	ink, muted := win.RGB(13, 12, 9), win.RGB(88, 75, 60)
-	paper, edge := win.RGB(239, 231, 219), win.RGB(191, 178, 159)
-	orange := win.RGB(255, 87, 0)
+	ink, muted := win.RGB(34, 37, 41), win.RGB(81, 89, 97)
+	paper, edge := win.RGB(248, 249, 250), win.RGB(201, 205, 210)
+	footer := win.RGB(233, 235, 237)
+	if p.dark {
+		ink, muted = win.RGB(241, 242, 244), win.RGB(182, 189, 196)
+		paper, edge = win.RGB(40, 43, 47), win.RGB(60, 65, 71)
+		footer = win.RGB(27, 29, 32)
+	}
+	orange := win.RGB(235, 108, 55)
 	const selected = 1 // ODS_SELECTED for menu items
 	active := row.id < trayHeader && item.ItemState&selected != 0
 	if active {
-		paper = win.RGB(31, 28, 24)
-		ink = win.RGB(255, 248, 236)
+		paper = win.RGB(41, 45, 50)
+		if p.dark {
+			paper = win.RGB(18, 20, 23)
+		}
+		ink = win.RGB(255, 255, 255)
 	}
 	trayFill(dc, r, paper)
 	x := func(n int32) int32 { return r.Left + p.px(n) }
@@ -175,13 +185,13 @@ func (p *trayPopup) draw(item *win.DRAWITEMSTRUCT) bool {
 		trayFill(dc, trayRect(end, r.Top+p.px(31), end+p.px(8), r.Top+p.px(39)), orange)
 		lamp := win.RGB(172, 79, 18)
 		if p.connected {
-			lamp = win.RGB(12, 151, 61)
+			lamp = win.RGB(68, 153, 116)
 		}
 		width := text(p.status, "Consolas", 13, 400, 96, ink, true)
 		left := r.Right - p.px(31) - width
 		trayFill(dc, trayRect(left, r.Top+p.px(24), left+p.px(8), r.Top+p.px(32)), lamp)
 	case trayHeader + 1:
-		trayFill(dc, r, win.RGB(230, 221, 208))
+		trayFill(dc, r, footer)
 		line(r.Top)
 		text(row.label, "Consolas", 12, 400, 16, muted, false)
 	default:

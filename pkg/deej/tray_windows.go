@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/lxn/win"
+	"github.com/omriharel/deej/pkg/deej/util"
 	"golang.org/x/sys/windows"
 )
 
@@ -46,6 +47,7 @@ func (d *Deej) runPlatformTray(ready func(<-chan trayAction)) bool {
 				}
 				win.SetWindowPos(h, 0, p.X, p.Y, 1, 1, win.SWP_NOACTIVATE|win.SWP_NOZORDER)
 				popup = newTrayPopup(win.GetDpiForWindow(h), d.version, d.serial.Status().Connected)
+				popup.dark = util.InterfaceTheme(mustWorkingDirectory()) == "dark"
 				id := popup.show(h, p)
 				popup = nil
 				if id >= traySettings && id <= trayQuit {

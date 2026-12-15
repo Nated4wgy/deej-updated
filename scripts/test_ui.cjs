@@ -17,7 +17,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
    window.chrome={webview:{postMessage:msg=>{
     const {id,method,params}=JSON.parse(msg);
     let result;
-    if(method==='initial')result={settings:{...structuredClone(profile),controller:'esp32s3',profiles:[{...structuredClone(profile),name:'Studio'}],noise_reduction:'default'},version:'dev-precision-settings',revision:'1'};
+    if(method==='initial')result={settings:{...structuredClone(profile),controller:'esp32s3',profiles:[{...structuredClone(profile),name:'Studio'}],noise_reduction:'default'},version:'dev-studio',revision:'1'};
     if(method==='status')result={live:!window.offline,status:{serial:{connected:true,port:'Deej S3',panel_feedback:true,display_style:true,display_pages:true,custom_saver:true,last_frame:new Date().toISOString(),positions:[.82,.56,.38,.24,.71]},audio:{config_revision:'1',targets:['firefox.exe'],panel:{token:'token',channels:[.72,.25,0,.045,.55].map((peak,i)=>({active:true,muted:i===2,peak,hold:peak}))}}}};
     if(method==='panel')window.calls.push(params);
     if(method==='levels' && window.stream)result={connected:true,last_frame:new Date().toISOString(),positions:[.42,.56,.38,.24,.71],panel:{token:'token',channels:[]}};
@@ -30,18 +30,32 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   assert.equal(await preview.locator('.bay').nth(2).locator('.lit').count(),0);
   assert.equal(await preview.locator('.bay').nth(0).locator('.lit').count(),20);
   await preview.evaluate(()=>document.getAnimations().map(a=>a.finish()));
-  if(process.env.UI_SCREENSHOT_DIR){
-   await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});
-   await preview.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'precision.png')});
-   await preview.setViewportSize({width:1060,height:730});
-   await preview.locator('#edit-mixer').click();
-   for(const id of ['mixer','device','s3','diagnostics']){
-    await preview.locator('[data-page="'+id+'"]').click();
-    await preview.evaluate(()=>document.getAnimations().forEach(a=>a.finish()));
-    await preview.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'precision-'+id+'.png')});
+  for(const mode of ['silver','graphite']){
+   await preview.setViewportSize({width:990,height:660});
+   if(mode==='graphite'){
+    await preview.click('#edit-mixer');
+    await preview.click('#theme');
+    await preview.click('#show-panel');
    }
-   await preview.locator('[data-page="mixer"]').click();
-   await preview.locator('#show-panel').click();
+   assert.equal(await preview.locator('#face').evaluate(el=>getComputedStyle(el).backgroundColor),
+    mode==='silver'?'rgb(233, 235, 237)':'rgb(27, 29, 32)');
+   assert.equal(await preview.locator('.wordmark i').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(235, 108, 55)');
+   if(process.env.UI_SCREENSHOT_DIR){
+    await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});
+    await preview.mouse.move(0,0);
+    await preview.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,mode+'.png')});
+    await preview.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-'+mode+'.jpg'),type:'jpeg',quality:94});
+    await preview.setViewportSize({width:1060,height:730});
+    await preview.click('#edit-mixer');
+    for(const id of ['mixer','device','s3','diagnostics']){
+     await preview.locator('[data-page="'+id+'"]').click();
+     await preview.mouse.move(0,0);
+     await preview.evaluate(()=>document.getAnimations().forEach(a=>a.finish()));
+     await preview.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,mode+'-'+id+'.png')});
+    }
+    await preview.locator('[data-page="mixer"]').click();
+    await preview.click('#show-panel');
+   }
   }
   for(const [width,height] of [[1180,810],[880,610],[786,540],[590,406]]){
    await preview.setViewportSize({width,height});
@@ -63,6 +77,12 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await preview.locator('#panel-start').waitFor({timeout:3000});
   assert.equal(await preview.locator('.dial b').first().textContent(),'—');
   await preview.close();
+  // A previously saved Graphite preference must apply before the first status reply.
+  const restored=await browser.newPage();
+  await restored.setContent(html.replace('data-theme="light"','data-saved-theme data-theme="dark"'));
+  assert.equal(await restored.locator('html').getAttribute('data-theme'),'dark');
+  assert.equal(await restored.locator('#theme span').textContent(),'Silver · Light mode');
+  await restored.close();
   const page=await browser.newPage({viewport:{width:1180,height:850}});page.on('pageerror',error=>errors.push(error.message));
   await page.goto('about:blank');
   await page.evaluate(()=>{
@@ -71,6 +91,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
     case 'initial':result={has_crash:true,settings:structuredClone(f.settings),revision:f.revision,startup:f.startup,ports:f.ports,audio_outputs:f.outputs,filename:f.filename,version:f.version,has_backup:f.has_backup};break;
     case 'status':result={live:f.live,status:{serial:{connected:true,port:f.settings.controller==='esp32s3'?'Deej S3':'COM4',device_id:f.settings.controller==='esp32s3'?'TEST-S3':'',display_style:f.settings.controller==='esp32s3',display_pages:f.settings.controller==='esp32s3',saver_enabled:true,saver_seconds:25,positions:[.3,.5,.8,0,1],raw_positions:f.raw||[87,500,800,0,1000],panel_feedback:true,custom_saver:!!f.supportsGIF,saver_key:f.settings.display?.saver_key,saver_percent:f.progress||0,max_saver_us:12456,min_heap_bytes:102400,last_frame:new Date().toISOString()},audio:{default_output:f.output||'Speakers',windows_levels:[67,50,255,0,100],targets:['discord.exe','firefox.exe','master'],p95_apply_ms:2.4,config_revision:f.revision}}};break;
     case 'save':if(f.conflict){error='settings changed outside this window';break;}f.saved=structuredClone(req.params);f.settings=structuredClone(req.params.settings);f.startup=req.params.startup;f.revision='saved';result=f.revision;break;
+    case 'theme':f.mode=req.params;break;
     case 'logs':f.openedLogs=true;break;
     case 'ports':result=f.ports;break;
     case 'audio_outputs':result=f.outputs;break;
@@ -85,7 +106,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.getByRole('button',{name:'Add target to slider 1',exact:true}).click();await page.getByRole('button',{name:/Active application/}).click();
   await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByText('Settings applied',{exact:true}).waitFor();
   const saved=await page.evaluate(()=>window.fixture.saved);assert.deepEqual(saved.settings.slider_mapping['0'],['master','deej.current']);assert.equal(saved.expected_revision,'initial');
-  await page.getByRole('button',{name:'Dark mode',exact:true}).click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.getByRole('button',{name:'Graphite · Dark mode',exact:true}).click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');assert.equal(await page.evaluate(()=>window.fixture.mode),'dark');
   await page.getByRole('button',{name:'Device settings',exact:true}).click();await page.getByRole('button',{name:'Low',exact:true}).click();await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByText('Settings applied',{exact:true}).waitFor();assert.equal((await page.evaluate(()=>window.fixture.saved)).settings.noise_reduction,'low');
   await page.locator('#controller-type').selectOption('esp32s3');
   assert.equal(await page.locator('#serial-fields').isHidden(),true);
@@ -292,7 +313,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
      assert.deepEqual(await page.locator('.nav-item.active').evaluate(el=>{
       const style=getComputedStyle(el,'::before');
       return [style.backgroundColor,style.position,style.width];
-     }),['rgb(255, 87, 0)','absolute','4px']);
+     }),['rgb(235, 108, 55)','absolute','4px']);
      if(id==='mixer')assert.equal(await page.locator('#pickup').evaluate(el=>getComputedStyle(el).appearance),'none');
      assert.equal(await page.locator('.brand').evaluate(el=>getComputedStyle(el,'::after').width),'11px');
      const metrics=await page.evaluate(()=>({
@@ -307,7 +328,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await page.locator('[data-page="mixer"]').click();
   await page.locator('#theme').click();
   assert.deepEqual(errors,[]);
-  if(process.env.UI_SCREENSHOT_DIR){await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});await page.setViewportSize({width:1180,height:850});await page.evaluate(()=>{window.fixture.live=false;window.fixture.conflict=false;});await page.waitForFunction(()=>document.querySelector('#engine-state').textContent==='Mixer offline');await page.waitForFunction(()=>Array.from(document.querySelectorAll('.meter-fill')).every(el=>parseFloat(getComputedStyle(el).width)<0.1));await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-dark.png')});await page.getByRole('button',{name:'Light mode',exact:true}).click();await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-light.png')});}
+  if(process.env.UI_SCREENSHOT_DIR){await fs.mkdir(process.env.UI_SCREENSHOT_DIR,{recursive:true});await page.setViewportSize({width:1180,height:850});await page.evaluate(()=>{window.fixture.live=false;window.fixture.conflict=false;});await page.waitForFunction(()=>document.querySelector('#engine-state').textContent==='Mixer offline');await page.waitForFunction(()=>Array.from(document.querySelectorAll('.meter-fill')).every(el=>parseFloat(getComputedStyle(el).width)<0.1));await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-dark.png')});await page.getByRole('button',{name:'Silver · Light mode',exact:true}).click();await page.screenshot({path:path.join(process.env.UI_SCREENSHOT_DIR,'deej-modern-light.png')});}
   console.log('UI checks passed: live positions, grouped targets, save acknowledgement, themes, panel colours, screensaver settings, display preview, button assignments, device settings, safe text rendering, conflicts, revert, responsive layout, profiles, pickup, endpoint capture, reconnect, pending saves, custom GIF preview, fallback, transfer status and 125/150% scaling.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

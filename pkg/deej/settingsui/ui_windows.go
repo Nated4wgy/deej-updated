@@ -188,6 +188,7 @@ func Show(filename, executable, version string) (resultErr error) {
 			var theme string
 			if err = json.Unmarshal(r.Params, &theme); err == nil {
 				applyWindowTheme(mw.Handle(), theme == "dark")
+				err = util.SaveInterfaceTheme(filepath.Dir(filename), theme)
 			}
 		case "dirty":
 			err = json.Unmarshal(r.Params, &dirty)
@@ -210,7 +211,12 @@ func Show(filename, executable, version string) (resultErr error) {
 	html, _ := assets.ReadFile("web/index.html")
 	css, _ := assets.ReadFile("web/styles.css")
 	js, _ := assets.ReadFile("web/dist/app.js")
-	document := strings.Replace(string(html), "/*STYLE*/", string(css), 1)
+	document := string(html)
+	if theme := util.InterfaceTheme(filepath.Dir(filename)); theme != "" {
+		document = strings.Replace(document, `data-theme="light"`, `data-saved-theme data-theme="`+theme+`"`, 1)
+		applyWindowTheme(mw.Handle(), theme == "dark")
+	}
+	document = strings.Replace(document, "/*STYLE*/", string(css), 1)
 	document = strings.Replace(document, "/*SCRIPT*/", string(js), 1)
 	mw.AsContainerBase().SizeChanged().Attach(func() {
 		browser.Resize()

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 266 100" width="266" height="100" role="img" aria-label="deej">
+  <title>deej</title>
+  <style>g{fill:#222529}@media(prefers-color-scheme:dark){g{fill:#f1f2f4}}</style>
+  <g fill-rule="evenodd">
+    <path d="M48 8h21v71H49v-6c-5 5-11 7-19 7C13 80 4 68 4 52s10-28 26-28c8 0 14 3 18 7zm-11 31c-8 0-12 5-12 13s4 13 12 13 12-5 12-13-4-13-12-13z"/>
+    <path id="e" d="M137 57H94c1 7 6 11 13 11 5 0 8-2 10-5h19c-4 12-15 17-30 17-21 0-33-10-33-28 0-17 13-28 32-28 21 0 32 11 32 30zm-43-11h23c-1-6-5-10-12-10-6 0-10 4-11 10z"/>
+    <use href="#e" x="66"/>
+    <path d="M208 8h21v12h-21zm0 18h21v51c0 14-8 20-22 20h-12V83h7c4 0 6-2 6-7z"/>
+  </g>
+  <path fill="#eb6c37" d="M239 56h23v23h-23z"/>
+</svg>

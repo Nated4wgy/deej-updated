@@ -820,7 +820,24 @@ function updateLive(state){live=state.live;const status=state.status||{},serial=
  if(expected&&!dirty){if(live&&audio.config_error){showError(new Error('Settings were saved, but the mixer rejected them: '+audio.config_error));}else if(live&&audio.config_revision===expected){footer('Settings applied','');expected='';}else if(!live){footer('Saved locally','Start the mixer to use these settings.');}}
 }
 async function poll(){if(pickingApplication){setTimeout(poll,500);return;}try{updateLive(await native('status'));}catch(error){showError(error);}setTimeout(poll,500);}
-let theme='light';try{theme=localStorage.getItem('deej-theme')||'light';}catch(_){}function renderTheme(){document.documentElement.dataset.theme=theme;native('theme',theme).catch(()=>{});$('theme').querySelector('span').textContent=theme==='light'?'Dark mode':'Light mode';}renderTheme();$('theme').addEventListener('click',()=>{theme=theme==='light'?'dark':'light';renderTheme();try{localStorage.setItem('deej-theme',theme);}catch(_){}});
+// The native preference is shared with the tray. Migrate older WebView profiles once.
+let theme = document.documentElement.dataset.theme;
+if (!document.documentElement.hasAttribute('data-saved-theme')) {
+ try { if (localStorage.getItem('deej-theme') === 'dark') theme = 'dark'; } catch (_) {}
+}
+function renderTheme() {
+ document.documentElement.dataset.theme = theme;
+ const dark = theme === 'dark';
+ const button = $('theme');
+ button.querySelector('span').textContent = dark ? 'Silver · Light mode' : 'Graphite · Dark mode';
+ button.querySelector('use').setAttribute('href', dark ? '#sun' : '#moon');
+ native('theme',theme).catch(showError);
+}
+renderTheme();
+$('theme').addEventListener('click',()=>{
+ theme = theme === 'light' ? 'dark' : 'light';
+ renderTheme();
+});
 // Files and links are never navigation targets for this local privileged interface.
 for(const type of ['dragover','drop'])document.addEventListener(type,event=>event.preventDefault());
 load().then(()=>{poll();readFrame();}).catch(showError);
