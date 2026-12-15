@@ -10,7 +10,10 @@ import (
 
 func AcquireInstance(directory string) (func(), error) {
 	sum := sha256.Sum256([]byte(strings.ToLower(directory)))
-	name, _ := windows.UTF16PtrFromString(fmt.Sprintf("Local\\Deej-%x", sum[:12]))
+	name, err := windows.UTF16PtrFromString(fmt.Sprintf("Local\\Deej-%x", sum[:12]))
+	if err != nil {
+		return nil, fmt.Errorf("encode Deej instance name: %w", err)
+	}
 	handle, err := windows.CreateMutex(nil, false, name)
 	if err != nil {
 		if handle != 0 {

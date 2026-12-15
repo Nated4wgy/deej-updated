@@ -13,6 +13,7 @@ import (
 	"github.com/omriharel/deej/pkg/deej/util"
 	"go.bug.st/serial"
 	"golang.org/x/sys/windows"
+	"os"
 	"path/filepath"
 	"strings"
 	"unsafe"
@@ -32,7 +33,10 @@ func Show(filename, executable, version string) (resultErr error) {
 	}()
 	// Keep a single UI per configuration and wake it when the executable is opened again.
 	sum := sha256.Sum256([]byte(strings.ToLower(filename)))
-	eventName, _ := windows.UTF16PtrFromString(fmt.Sprintf("Local\\DeejUI-%x", sum[:12]))
+	eventName, err := windows.UTF16PtrFromString(fmt.Sprintf("Local\\DeejUI-%x", sum[:12]))
+	if err != nil {
+		return fmt.Errorf("encode settings activation event: %w", err)
+	}
 	event, err := windows.CreateEvent(nil, 0, 0, eventName)
 	if err != nil && err != windows.ERROR_ALREADY_EXISTS {
 		return err
@@ -46,8 +50,11 @@ func Show(filename, executable, version string) (resultErr error) {
 		return err
 	}
 	defer release()
-	_ = util.StartCrashLog(filepath.Dir(filename), "settings", version)
-	s := &service{filename: filename, executable: executable, version: version, startup: windowsStartup{}}
+	crashErr := util.StartCrashLog(filepath.Dir(filename), "settings", version)
+	if crashErr != nil {
+		fmt.Fprintln(os.Stderr, "Settings crash logging unavailable:", crashErr)
+	}
+	s := &service{crashLogUnavailable: crashErr != nil, filename: filename, executable: executable, version: version, startup: windowsStartup{}}
 	mw, err := walk.NewMainWindow()
 	if err != nil {
 		return err
@@ -180,6 +187,8 @@ func Show(filename, executable, version string) (resultErr error) {
 			err = s.start()
 		case "config":
 			err = s.openConfig()
+		case "dismiss-crashes":
+			err = s.dismissCrashes()
 		case "logs":
 			err = launch("explorer.exe", filepath.Join(filepath.Dir(s.filename), "logs"))
 		case "folder":

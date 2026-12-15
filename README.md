@@ -112,7 +112,9 @@ The mixer writes a live snapshot to `logs/status.json` beside the configuration.
 
 To remove the portable app, turn off **Device settings → Start with Windows**, save, then quit Deej from the tray. This clears the current user's `DeejUpdated` startup entry. Keep `config.yaml`, its backups and the `savers` directory if you plan to restore your setup. The `Screensavers` folder contains the original GIFs.
 
-**Diagnostics → Open logs folder** opens the local logs. If the mixer or Settings encounters an unhandled Go panic, look in `logs/crashes` for its stack trace. The filename records the component, UTC launch time and version. Each component keeps the last three nonempty reports on its next start and removes unused empty files. An empty file for the running process is normal. These logs stay on your PC and can contain file paths or other private details. Power loss and forced termination may leave no report.
+**Diagnostics → Open logs folder** opens the local logs. If the mixer or Settings encounters an unhandled Go panic, look in `logs/crashes` for its stack trace. The filename records the component, UTC launch time and version. Each component keeps the last three nonempty reports on its next start and removes unused empty files. An empty file for the running process is normal. These logs stay on your PC and can contain file paths or other private details. Clean launches do not count towards the three-report limit. **Dismiss** acknowledges the reports already shown without deleting them. A new report appears on the next load of Settings. The file `logs/crashes/.deej-seen` records acknowledged filenames.
+
+On Windows, access to new logs depends on [permissions inherited from the containing folder](https://learn.microsoft.com/en-us/windows/win32/fileio/file-security-and-access-rights). Keep Deej in a folder private to your account. Review stack traces for paths and configuration values before sharing. Diagnostics warns if Settings could not enable crash logging or read existing reports. Failures before the instance lock, power loss and forced termination can leave no report.
 
 ## Build from source
 

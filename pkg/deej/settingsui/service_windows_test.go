@@ -92,3 +92,41 @@ func TestStatusIgnoresStaleAndMalformedReports(t *testing.T) {
 		t.Fatal("partial report exposed")
 	}
 }
+
+func TestCrashNoticeDismissal(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "logs", "crashes")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("report"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := "mixer-20261212T000000.000000000Z-dev.log"
+	write(first)
+	s := &service{filename: filepath.Join(root, "config.yaml"), startup: &fakeStartup{}, crashLogUnavailable: true}
+	state, err := s.initial()
+	if err != nil || !state.HasCrash || !state.CrashLogUnavailable || state.CrashReadFailed {
+		t.Fatal("missing diagnostics")
+	}
+	write("settings-20261212T000000.000000000Z-dev.log")
+	if err := s.dismissCrashes(); err != nil {
+		t.Fatal(err)
+	}
+	state, err = s.initial()
+	if err != nil || !state.HasCrash {
+		t.Fatal("dismissed a later report")
+	}
+	if err := s.dismissCrashes(); err != nil {
+		t.Fatal(err)
+	}
+	state, err = s.initial()
+	if err != nil || state.HasCrash {
+		t.Fatal("dismissal did not persist")
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, first)); err != nil || string(data) != "report" {
+		t.Fatal("report modified")
+	}
+}

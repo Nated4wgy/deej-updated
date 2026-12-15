@@ -147,7 +147,10 @@
  </div>
 </section>
 <section class="page" id="page-diagnostics">
- <div class="page-heading"><div><h1>Diagnostics</h1></div><button class="secondary" id="open-logs">Open logs folder</button></div><p class="caption" id="crash-available" hidden>A crash report is available in logs/crashes. Check it for personal information before sharing.</p>
+ <div class="page-heading"><div><h1>Diagnostics</h1></div><button class="secondary" id="open-logs">Open logs folder</button></div>
+ <p id="crash-unavailable" class="error-detail" role="alert" hidden>Settings could not start crash logging. Check write access to logs/crashes.</p>
+ <p id="crash-read-failed" class="error-detail" role="alert" hidden>Could not check previous crash reports. Check access to logs/crashes.</p>
+ <div class="offline-note" id="crash-available" hidden><p>A crash report is available in logs/crashes. Check it for personal information before sharing.</p><button class="secondary" id="dismiss-crashes" title="Keep reports and dismiss this notice">Dismiss</button></div>
  <div class="diagnostic-grid"><div class="settings-card"><span class="metric-label">MIXER</span><h2 id="diagnostic-engine">Checking</h2><p class="muted" id="diagnostic-serial">Waiting for status</p></div><div class="settings-card"><span class="metric-label">RECEIVED → APPLIED</span><h2 id="diagnostic-p95">—</h2><p class="muted">95th percentile, recent slider changes</p></div></div>
  <div class="settings-card" id="panel-stats" hidden>
   <h2>Deej S3 · GMT147SPI</h2>

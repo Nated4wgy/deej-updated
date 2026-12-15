@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -71,15 +72,63 @@ func pruneReports(dir, role string) error {
 	return nil
 }
 
-func HasCrashReport(root string) bool {
-	entries, _ := os.ReadDir(filepath.Join(root, "logs", "crashes"))
+// CrashNotice records the reports shown when Settings loaded. A later
+// crash must not be dismissed by a click in an already open window.
+type CrashNotice struct {
+	dir     string
+	reports []string
+	Pending bool
+}
+
+func ReadCrashNotice(root string) (CrashNotice, error) {
+	dir := filepath.Join(root, "logs", "crashes")
+	n := CrashNotice{dir: dir}
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return n, nil
+	}
+	if err != nil {
+		return n, err
+	}
 	for _, entry := range entries {
 		if !reportName.MatchString(entry.Name()) || !entry.Type().IsRegular() {
 			continue
 		}
-		if info, err := entry.Info(); err == nil && info.Size() > 0 {
-			return true
+		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return n, err
+		}
+		if info.Mode().IsRegular() && info.Size() > 0 {
+			n.reports = append(n.reports, entry.Name())
 		}
 	}
-	return false
+	if len(n.reports) == 0 {
+		return n, nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".deej-seen"))
+	if err != nil && !os.IsNotExist(err) {
+		return n, err
+	}
+	seen := strings.Fields(string(data))
+	for _, name := range n.reports {
+		if !slices.Contains(seen, name) {
+			n.Pending = true
+			break
+		}
+	}
+	return n, nil
+}
+
+func (n *CrashNotice) Dismiss() error {
+	if !n.Pending {
+		return nil
+	}
+	if err := writePreference(n.dir, ".deej-seen", strings.Join(n.reports, "\n")); err != nil {
+		return err
+	}
+	n.Pending = false
+	return nil
 }

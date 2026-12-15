@@ -23,12 +23,17 @@ func SaveInterfaceTheme(dir, theme string) error {
 	if InterfaceTheme(dir) == theme {
 		return nil
 	}
-	tmp, err := os.CreateTemp(dir, ".deej-theme-*")
+	return writePreference(dir, ".deej-theme", theme)
+}
+
+// Replace the preference only after the new file is closed successfully.
+func writePreference(dir, name, value string) error {
+	tmp, err := os.CreateTemp(dir, name+"-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(theme)
+	_, err = tmp.WriteString(value)
 	closeErr := tmp.Close()
 	if err != nil {
 		return err
@@ -36,5 +41,5 @@ func SaveInterfaceTheme(dir, theme string) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, ".deej-theme"))
+	return os.Rename(tmp.Name(), filepath.Join(dir, name))
 }

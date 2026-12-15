@@ -312,7 +312,15 @@ function updatePositions(status) {
 function setPorts(ports){$('ports').replaceChildren();(ports||[]).forEach(port=>{const option=document.createElement('option');option.value=port;$('ports').append(option);});}
 function showControllerFields(){renderCalibration();const s3=model.controller==='esp32s3';$('controller-type').value=s3?'esp32s3':'serial';$('serial-fields').hidden=s3;$('port').disabled=s3;$('baud').disabled=s3;}
 $('open-logs').onclick=()=>native('logs').catch(showError);
+$('dismiss-crashes').onclick=async()=>{
+ try {
+  await native('dismiss-crashes');
+  $('crash-available').hidden=true;
+ } catch(error) { showError(error); }
+};
 async function load(){const state=await native('initial');
+ $('crash-unavailable').hidden=!state.crash_log_unavailable;
+ $('crash-read-failed').hidden=!state.crash_read_failed;
  $('crash-available').hidden=!state.has_crash;model=state.settings;audioOutputs=state.audio_outputs || [];loadOptions();endPreviewFocus();revision=state.revision;hasBackup=state.has_backup;count=cardCount();showControllerFields();$('port').value=model.com_port;$('baud').value=model.baud_rate;$('invert').checked=model.invert_sliders;$('startup').checked=state.startup;$('file-path').textContent=state.filename;$('version').textContent='Deej · '+(state.version.startsWith('dev-')?state.version.slice(0,11):state.version);$('version').title=state.version;$('restore').disabled=!hasBackup;setPorts(state.ports);renderNoise();renderCards();renderDisplaySettings();markDirty(false);expected='';clearError();if(state.config_error)showError(new Error('The config could not be loaded: '+state.config_error+'. Use Advanced YAML or restore a backup.'));footer('All changes saved','');if(!revision)markDirty();}
 
 const defaultTheme = {accent:'#ffbf00', background:'#101018', text:'#efebef', muted:'#ff5958'};

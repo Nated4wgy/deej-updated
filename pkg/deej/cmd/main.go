@@ -12,6 +12,16 @@ import (
 
 var gitCommit, versionTag, buildType string
 
+func crashVersion(version, commit string) string {
+	if commit == "" || version == commit || version == "dev-"+commit {
+		return version
+	}
+	if version == "" {
+		return commit
+	}
+	return version + "-" + commit
+}
+
 func main() {
 	var verbose, settingsOnly, background, checkConfig bool
 	var configFile string
@@ -22,23 +32,31 @@ func main() {
 	flag.BoolVar(&checkConfig, "check-config", false, "validate configuration and exit")
 	flag.StringVar(&configFile, "config", "", "path to config.yaml (defaults beside the executable)")
 	flag.Parse()
+	// Until we know the config directory and hold the role lock, opening
+	// a crash log could prune reports belonging to a running instance.
+	startupFailure := func(err error) {
+		fmt.Fprintln(os.Stderr, err)
+		if !checkConfig && !background {
+			settingsui.ReportError(err)
+		}
+		os.Exit(1)
+	}
 	exe, err := os.Executable()
 	if err != nil {
-		panic(err)
+		startupFailure(fmt.Errorf("locate Deej executable: %w", err))
 	}
 	filename := filepath.Join(filepath.Dir(exe), "config.yaml")
 	if configFile != "" {
 		filename, err = filepath.Abs(configFile)
 		if err != nil {
-			panic(err)
+			startupFailure(fmt.Errorf("resolve config path: %w", err))
 		}
 	}
 	if filepath.Base(filename) != "config.yaml" {
-		fmt.Fprintln(os.Stderr, "config filename must be config.yaml")
-		os.Exit(1)
+		startupFailure(fmt.Errorf("config filename must be config.yaml"))
 	}
 	if err = os.Chdir(filepath.Dir(filename)); err != nil {
-		panic(err)
+		startupFailure(fmt.Errorf("open config directory: %w", err))
 	}
 	if checkConfig {
 		if _, err = deej.ReadSettings(filename); err != nil {
@@ -75,7 +93,7 @@ func main() {
 		return
 	}
 	defer cleanup()
-	crashErr := util.StartCrashLog(filepath.Dir(filename), "mixer", version+"-"+gitCommit)
+	crashErr := util.StartCrashLog(filepath.Dir(filename), "mixer", crashVersion(version, gitCommit))
 	logger, err := deej.NewLogger(buildType)
 	if err != nil {
 		panic(err)

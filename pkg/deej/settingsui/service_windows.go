@@ -25,21 +25,25 @@ func (windowsStartup) Set(exe string, enabled bool, config string) error {
 }
 
 type service struct {
+	crashLogUnavailable           bool
+	notice                        util.CrashNotice
 	mu                            sync.Mutex
 	filename, executable, version string
 	startup                       startupStore
 }
 type initialState struct {
-	HasCrash     bool               `json:"has_crash"`
-	Settings     deej.Settings      `json:"settings"`
-	Revision     string             `json:"revision"`
-	ConfigError  string             `json:"config_error"`
-	Filename     string             `json:"filename"`
-	Version      string             `json:"version"`
-	Ports        []string           `json:"ports"`
-	AudioOutputs []deej.AudioOutput `json:"audio_outputs"`
-	Startup      bool               `json:"startup"`
-	HasBackup    bool               `json:"has_backup"`
+	CrashLogUnavailable bool               `json:"crash_log_unavailable"`
+	CrashReadFailed     bool               `json:"crash_read_failed"`
+	HasCrash            bool               `json:"has_crash"`
+	Settings            deej.Settings      `json:"settings"`
+	Revision            string             `json:"revision"`
+	ConfigError         string             `json:"config_error"`
+	Filename            string             `json:"filename"`
+	Version             string             `json:"version"`
+	Ports               []string           `json:"ports"`
+	AudioOutputs        []deej.AudioOutput `json:"audio_outputs"`
+	Startup             bool               `json:"startup"`
+	HasBackup           bool               `json:"has_backup"`
 }
 
 func (s *service) initial() (initialState, error) {
@@ -57,7 +61,10 @@ func (s *service) initial() (initialState, error) {
 			state.ConfigError = err.Error()
 		}
 	}
-	state.HasCrash = util.HasCrashReport(filepath.Dir(s.filename))
+	s.notice, err = util.ReadCrashNotice(filepath.Dir(s.filename))
+	state.CrashLogUnavailable = s.crashLogUnavailable
+	state.CrashReadFailed = err != nil
+	state.HasCrash = s.notice.Pending
 	state.AudioOutputs, _ = deej.ListAudioOutputs()
 	state.Ports, _ = serial.GetPortsList()
 	if state.Ports == nil {
@@ -66,6 +73,12 @@ func (s *service) initial() (initialState, error) {
 	_, err = os.Stat(s.filename + ".bak")
 	state.HasBackup = err == nil
 	return state, nil
+}
+
+func (s *service) dismissCrashes() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.notice.Dismiss()
 }
 
 type saveRequest struct {
