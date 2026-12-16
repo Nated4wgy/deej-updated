@@ -30,7 +30,8 @@ The front panel shows five physical positions, peak and hold meters, mute button
 | --- | --- |
 | Targets | Control master volume, microphone, system sounds, a named audio device, one or more apps, the foreground app or sessions without their own assignment. |
 | Profiles | **Save as…** captures mappings, buttons and display settings. Choose a profile to load it, **Update** to replace it and **Save changes** to apply edits. **Revert** discards pending changes. |
-| Volume pickup | Wait until a fader reaches or crosses the current Windows volume before taking control. Grouped sessions pick up independently. Off by default. |
+| Volume pickup | Wait until a fader reaches or crosses the current Windows volume before taking control. Grouped sessions pick up independently. Off by default. With pickup off, session refreshes can restore the physical fader position after a Windows volume change. |
+| Foreground and unmapped | Moving a foreground fader reserves its app until the fader targets another app or the binding resets. Unmapped faders exclude reserved apps. Changing windows alone does not move the binding. |
 | Slider calibration | In **Device settings**, move each S3 fader to both stops. Wait for stable readings, then capture **Set low** and **Set high**. **Reset** returns to 0–1000. Calibration, pickup and connection settings stay with the controller across profiles. |
 | Behaviour | Invert the fader bank, adjust noise reduction and choose whether Deej starts with Windows. |
 | Diagnostics | Check the connection, audio targets, recent apply times and, with compatible firmware, GIF timing and free memory. Apply time excludes the controller, USB and audible playback delay. |

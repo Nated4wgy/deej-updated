@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// s3AudioSession extends volume-only sessions with meter readback and mute for the panel and buttons.
 type s3AudioSession interface {
 	Session
 	ReadVolume() (float32, error)

@@ -373,6 +373,11 @@ func (m *sessionMap) resolveTarget(target string) []string {
 		return keys
 	case "deej.unmapped":
 		mapped := map[string]bool{"master": true, "mic": true, "system": true}
+        // A foreground fader owns its last binding until movement or reset.
+        // Looking up the current window here would retarget stationary faders.
+        for _, keys := range m.foregroundTargets {
+            for _, key := range keys { mapped[key] = true }
+        }
 		for _, targets := range m.config.SliderMapping {
 			for _, t := range targets {
 				mapped[strings.ToLower(t)] = true
