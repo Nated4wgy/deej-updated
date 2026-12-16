@@ -2,7 +2,6 @@ package deej
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +12,27 @@ import (
 	"github.com/lxn/win"
 	"golang.org/x/sys/windows"
 )
+
+// LocalAppDrive checks the drive before browsing results are accepted and
+// again at launch. This is a drive policy, not a trust check on the file.
+func LocalAppDrive(path string) bool {
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	volume := filepath.VolumeName(path)
+	if len(volume) != 2 || volume[1] != ':' {
+		return false
+	}
+	root, err := windows.UTF16PtrFromString(volume + "\\")
+	if err != nil {
+		return false
+	}
+	switch windows.GetDriveType(root) {
+	case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE, windows.DRIVE_RAMDISK:
+		return true
+	}
+	return false
+}
 
 func runSystemButtonAction(action ButtonAction) error {
 	if err := action.validate(); err != nil {
@@ -42,9 +62,13 @@ func runSystemButtonAction(action ButtonAction) error {
 	}
 	var cwd *uint16
 	if action.Kind == "open_app" {
+		// Check at press time since drive mappings can change after saving.
+		if !LocalAppDrive(value) {
+			return errors.New("choose an application on a local drive")
+		}
 		info, err := os.Stat(value)
 		if err != nil || !info.Mode().IsRegular() {
-			return fmt.Errorf("button executable is unavailable: %s", value)
+			return errors.New("button application is unavailable")
 		}
 		cwd, err = windows.UTF16PtrFromString(filepath.Dir(value))
 		if err != nil {

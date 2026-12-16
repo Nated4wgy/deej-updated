@@ -2,6 +2,7 @@ package deej
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"net/url"
 	"path/filepath"
@@ -263,6 +264,9 @@ func (m *sessionMap) runButtonActions() {
 		case job := <-m.buttonActions:
 			if m.buttonPressCurrent(job.press) && m.deej.config.Snapshot().Buttons[job.press.id] == job.action {
 				err := runSystemButtonAction(job.action)
+				if err != nil {
+					err = fmt.Errorf("button %d: %w", job.press.id+1, err)
+				}
 				m.setButtonError(err)
 				if err == nil && job.action.Kind == "switch_output" {
 					m.refreshSessions(true)
