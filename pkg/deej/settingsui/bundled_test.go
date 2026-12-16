@@ -13,9 +13,9 @@ func TestBundledScreensavers(t *testing.T) {
 		t.Fatalf("found %d animations: %v", len(files), err)
 	}
 	seen := map[string]bool{}
-	config := filepath.Join(t.TempDir(), "config.yaml")
+
 	for _, path := range files {
-		result, err := importGIF(config, path)
+		result, err := importGIF(path)
 		if err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}

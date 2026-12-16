@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unsafe"
 )
 
@@ -94,10 +95,19 @@ func Show(filename, executable, version string) (resultErr error) {
 		}
 	}
 	browser.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+	// Serialize posting from the decoder with window teardown. Only the UI
+	// thread touches the WebView, pending previews and the importing flag.
+	var postMu sync.Mutex
+	closed, importing := false, false
+	stopPosting := func() { postMu.Lock(); closed = true; postMu.Unlock() }
+	defer stopPosting()
 	dirty := false
 	mw.Closing().Attach(func(canceled *bool, _ walk.CloseReason) {
 		if dirty && walk.MsgBox(mw, "Unsaved changes", "Discard unsaved changes and close the window? The mixer will keep running.", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
 			*canceled = true
+		}
+		if !*canceled {
+			stopPosting()
 		}
 	})
 	type request struct {
@@ -107,6 +117,18 @@ func Show(filename, executable, version string) (resultErr error) {
 	}
 	var levels deej.PanelReader
 	defer levels.Close()
+	respond := func(id uint64, value interface{}, err error) {
+		response := struct {
+			ID     uint64      `json:"id"`
+			Result interface{} `json:"result"`
+			Error  string      `json:"error,omitempty"`
+		}{ID: id, Result: value}
+		if err != nil {
+			response.Error = err.Error()
+		}
+		encoded, _ := json.Marshal(response)
+		browser.Eval("window.deejReceive(" + string(encoded) + ")")
+	}
 	browser.MessageCallback = func(message string) {
 		// Keep this bound in sync with native() in web/app.js. Saved
 		// profiles can exceed the old 64 KiB single-mapping limit.
@@ -166,12 +188,39 @@ func Show(filename, executable, version string) (resultErr error) {
 			var selected bool
 			selected, err = dialog.ShowOpen(mw)
 			if selected && err == nil {
-				value, err = importGIF(s.filename, dialog.FilePath)
+				if importing {
+					err = fmt.Errorf("a GIF is already being converted")
+					break
+				}
+				importing = true
+				go func(path string, id uint64) {
+					gif, decodeErr := importGIF(path)
+					postMu.Lock()
+					defer postMu.Unlock()
+					if closed {
+						return
+					}
+					mw.Synchronize(func() {
+						if closed {
+							return
+						}
+						importing = false
+						if decodeErr == nil {
+							decodeErr = s.stageGIF(gif)
+						}
+						respond(id, gif, decodeErr)
+					})
+				}(dialog.FilePath, r.ID)
+				return
 			}
 		case "preview_gif":
 			var key string
 			if err = json.Unmarshal(r.Params, &key); err == nil {
-				value, err = deej.ReadSaver(s.filename, key)
+				if data := s.previews[key]; data != nil {
+					value = data
+				} else {
+					value, err = deej.ReadSaver(s.filename, key)
+				}
 			}
 		case "browse_app":
 			dialog := walk.FileDialog{
@@ -180,8 +229,12 @@ func Show(filename, executable, version string) (resultErr error) {
 			}
 			var selected bool
 			selected, err = dialog.ShowOpen(mw)
-			if selected {
-				value = dialog.FilePath
+			if selected && err == nil {
+				if !deej.LocalAppDrive(dialog.FilePath) {
+					err = fmt.Errorf("choose an application on a local drive")
+				} else {
+					value = dialog.FilePath
+				}
 			}
 		case "start":
 			err = s.start()
@@ -201,21 +254,15 @@ func Show(filename, executable, version string) (resultErr error) {
 			}
 		case "dirty":
 			err = json.Unmarshal(r.Params, &dirty)
+			if err == nil && !dirty {
+				clear(s.previews)
+			}
 		case "close":
 			mw.Synchronize(func() { mw.Close() })
 		default:
 			err = fmt.Errorf("unknown interface action")
 		}
-		response := struct {
-			ID     uint64      `json:"id"`
-			Result interface{} `json:"result"`
-			Error  string      `json:"error,omitempty"`
-		}{ID: r.ID, Result: value}
-		if err != nil {
-			response.Error = err.Error()
-		}
-		encoded, _ := json.Marshal(response)
-		browser.Eval("window.deejReceive(" + string(encoded) + ")")
+		respond(r.ID, value, err)
 	}
 	html, _ := assets.ReadFile("web/index.html")
 	css, _ := assets.ReadFile("web/styles.css")

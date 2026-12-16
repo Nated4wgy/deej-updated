@@ -25,6 +25,8 @@ func (windowsStartup) Set(exe string, enabled bool, config string) error {
 }
 
 type service struct {
+	// Owned by the settings thread. Keep previews for unsaved profiles, too.
+	previews                      map[string][]byte
 	crashLogUnavailable           bool
 	notice                        util.CrashNotice
 	mu                            sync.Mutex
@@ -100,6 +102,34 @@ func (s *service) checkRevision(expected string) error {
 	}
 	return nil
 }
+func (s *service) stageGIF(g importedGIF) error {
+	if s.previews == nil {
+		s.previews = make(map[string][]byte)
+	}
+	// Bound memory even when repeatedly previewing without saving.
+	if len(s.previews) >= 128 && s.previews[g.Key] == nil {
+		return fmt.Errorf("preview limit reached. Save your profiles and reopen Settings")
+	}
+	s.previews[g.Key] = g.Data
+	return nil
+}
+
+func (s *service) persistGIFs(settings deej.Settings) error {
+	keys := map[string]bool{settings.Display.SaverKey: true}
+	for _, p := range settings.Profiles {
+		keys[p.Display.SaverKey] = true
+	}
+	for key := range keys {
+		if data := s.previews[key]; data != nil {
+			if _, err := deej.StoreSaver(s.filename, data); err != nil {
+				return err
+			}
+			delete(s.previews, key)
+		}
+	}
+	return nil
+}
+
 func (s *service) save(request saveRequest) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -107,6 +137,9 @@ func (s *service) save(request saveRequest) (string, error) {
 		return "", err
 	}
 	if err := s.checkRevision(request.ExpectedRevision); err != nil {
+		return "", err
+	}
+	if err := s.persistGIFs(request.Settings); err != nil {
 		return "", err
 	}
 	previous := s.startup.Enabled(s.executable, s.filename)

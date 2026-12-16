@@ -23,7 +23,7 @@ type importedGIF struct {
 	Data []byte `json:"data"`
 }
 
-func importGIF(config, filename string) (importedGIF, error) {
+func importGIF(filename string) (importedGIF, error) {
 	var result importedGIF
 	f, err := os.Open(filename)
 	if err != nil {
@@ -38,10 +38,8 @@ func importGIF(config, filename string) (importedGIF, error) {
 	if err != nil {
 		return result, err
 	}
-	key, err := deej.StoreSaver(config, data)
-	if err != nil {
-		return result, err
-	}
+	// Preview is provisional. Only a validated save may persist this content.
+	key := deej.SettingsRevision(data)
 	return importedGIF{filepath.Base(filename), key, data}, nil
 }
 

@@ -40,13 +40,17 @@ The front panel shows five physical positions, peak and hold meters, mute button
 
 Open **Display & buttons** with the S3 selected. Pick Mixer, Slider detail, Connection status, Shortcuts or Microphone. Set labels, colours, screen rotation and how long the large value appears after moving a slider. Use **Flip screen 180°** for an upside-down landscape panel.
 
-Assign each of the four buttons independently. A button can mute a fader group or a single target, open an application or URL, send Play/Pause, cycle display pages, or toggle between two Windows playback devices. For headphones and speakers, choose both outputs while connected and save.
+Assign each of the four buttons independently. A button can mute a fader group or a single target, open a local application or an HTTP(S) URL, send Play/Pause, cycle display pages, or toggle between two Windows playback devices. For headphones and speakers, choose both outputs while connected and save.
+
+Application buttons check the drive at press time. Network shares and mapped network drives are blocked. Review button assignments before using a shared configuration.
 
 ### GIF screensaver
 
 1. Select **Choose GIF…** and open a file from the bundled [Screensavers](assets/screensavers) folder or choose your own. Try [Gravity Test](assets/screensavers/Gravity%20Test.gif) or [Five More Minutes](assets/screensavers/Five%20More%20Minutes.gif).
 2. Check the converted preview. Short loops with simple shapes work best. Deej fits the animation into 80 × 42 pixels and scales it up on the panel.
 3. Set the delay in seconds and **Save changes**. Zero disables the screensaver. The app transfers the converted loop to compatible S3 firmware. The nine originals are also available in `deej-screensavers.zip`.
+
+GIFs are converted in the background. Previews stay in memory until you save the display or a profile using that animation. Revert discards unsaved previews.
 
 Keep the converted `savers\` folder with your config. The separate `Screensavers\` folder contains the GIF originals. [Conversion limits and storage](docs/esp32s3.md#custom-gifs)
 

@@ -50,7 +50,7 @@ func TestGIFImport(t *testing.T) {
 	if err := os.WriteFile(source, sampleGIF(t, 3), 0600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := importGIF(config, source)
+	result, err := importGIF(source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +72,12 @@ func TestGIFImport(t *testing.T) {
 		t.Fatal("lost GIF timing")
 	}
 	if err = os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "savers")); !os.IsNotExist(err) {
+		t.Fatal("preview wrote to disk")
+	}
+	if _, err := deej.StoreSaver(config, result.Data); err != nil {
 		t.Fatal(err)
 	}
 	data, err := deej.ReadSaver(config, result.Key)
