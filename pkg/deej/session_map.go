@@ -38,34 +38,35 @@ type AudioStatus struct {
 	ButtonError     string     `json:"button_error,omitempty"`
 }
 type sessionMap struct {
-	panel             panelBridge
-	foreground        func() ([]string, error)
-	foregroundTargets map[int][]string
-	deej              *Deej
-	logger            *zap.SugaredLogger
-	sessionFinder     SessionFinder
-	m                 map[string][]Session // accessed only by the audio worker
-	desired           map[int]SliderMoveEvent
-	config            Settings
-	configRevision    string
-	refresh           chan bool
-	stop              chan struct{}
-	done              chan struct{}
-	stopOnce          sync.Once
-	reload            chan bool
-	statusMu          sync.Mutex
-	status            AudioStatus
-	samples           []float64
-	lastRefresh       time.Time
-	s3Feedback        s3Feedback
-	lastS3Feedback    time.Time
-	s3View            byte
-	s3Focus           byte
-	buttonActions     chan buttonJob
-	outputUntil       time.Time
-	outputToken       uint32
-	lastInput         [maxSliders]SliderMoveEvent
-	hasInput          [maxSliders]bool
+	panel                   panelBridge
+	foreground              func() ([]string, error)
+	foregroundTargets       map[int][]string
+	deej                    *Deej
+	logger                  *zap.SugaredLogger
+	sessionFinder           SessionFinder
+	m                       map[string][]Session // accessed only by the audio worker
+	desired                 map[int]SliderMoveEvent
+	config                  Settings
+	configRevision          string
+	refresh                 chan bool
+	stop                    chan struct{}
+	done                    chan struct{}
+	stopOnce                sync.Once
+	reload                  chan bool
+	statusMu                sync.Mutex
+	status                  AudioStatus
+	samples                 [256]float64
+	sampleCount, sampleNext int
+	lastRefresh             time.Time
+	s3Feedback              s3Feedback
+	lastS3Feedback          time.Time
+	s3View                  byte
+	s3Focus                 byte
+	buttonActions           chan buttonJob
+	outputUntil             time.Time
+	outputToken             uint32
+	lastInput               [maxSliders]SliderMoveEvent
+	hasInput                [maxSliders]bool
 }
 
 func newSessionMap(d *Deej, logger *zap.SugaredLogger, finder SessionFinder) (*sessionMap, error) {
@@ -73,7 +74,6 @@ func newSessionMap(d *Deej, logger *zap.SugaredLogger, finder SessionFinder) (*s
 }
 func (m *sessionMap) Status() AudioStatus {
 	m.statusMu.Lock()
-	defer m.statusMu.Unlock()
 	s := m.status
 	s.Targets = append([]string(nil), s.Targets...)
 	if !m.lastS3Feedback.IsZero() && time.Since(m.lastS3Feedback) < time.Second {
@@ -81,7 +81,22 @@ func (m *sessionMap) Status() AudioStatus {
 			s.WindowsLevels = append(s.WindowsLevels, int(level))
 		}
 	}
+	samples, n := m.samples, m.sampleCount
+	m.statusMu.Unlock()
+	// Sort the snapshot off the audio thread and outside its lock.
+	if n > 0 {
+		sort.Float64s(samples[:n])
+		s.P95ApplyMS = samples[(n-1)*95/100]
+	}
 	return s
+}
+
+// Caller holds statusMu. Keep the latest 256 successful movements.
+func (m *sessionMap) recordLatency(ms float64) {
+	m.samples[m.sampleNext] = ms
+	m.sampleNext = (m.sampleNext + 1) % len(m.samples)
+	m.sampleCount = min(m.sampleCount+1, len(m.samples))
+	m.status.LastApplyMS = ms
 }
 func (m *sessionMap) initialize() error {
 	ready := make(chan error, 1)
@@ -321,15 +336,8 @@ func (m *sessionMap) apply(event SliderMoveEvent, measure bool) {
 	}
 	if measure && applied && !event.ReceivedAt.IsZero() {
 		elapsed := float64(time.Since(event.ReceivedAt).Microseconds()) / 1000
-		m.samples = append(m.samples, elapsed)
-		if len(m.samples) > 256 {
-			m.samples = m.samples[1:]
-		}
-		sorted := append([]float64(nil), m.samples...)
-		sort.Float64s(sorted)
 		m.statusMu.Lock()
-		m.status.LastApplyMS = elapsed
-		m.status.P95ApplyMS = sorted[(len(sorted)-1)*95/100]
+		m.recordLatency(elapsed)
 		if elapsed > m.status.MaxApplyMS {
 			m.status.MaxApplyMS = elapsed
 		}
@@ -373,11 +381,13 @@ func (m *sessionMap) resolveTarget(target string) []string {
 		return keys
 	case "deej.unmapped":
 		mapped := map[string]bool{"master": true, "mic": true, "system": true}
-        // A foreground fader owns its last binding until movement or reset.
-        // Looking up the current window here would retarget stationary faders.
-        for _, keys := range m.foregroundTargets {
-            for _, key := range keys { mapped[key] = true }
-        }
+		// A foreground fader owns its last binding until movement or reset.
+		// Looking up the current window here would retarget stationary faders.
+		for _, keys := range m.foregroundTargets {
+			for _, key := range keys {
+				mapped[key] = true
+			}
+		}
 		for _, targets := range m.config.SliderMapping {
 			for _, t := range targets {
 				mapped[strings.ToLower(t)] = true

@@ -15,7 +15,8 @@ type RuntimeStatus struct {
 
 func (d *Deej) writeStatusLoop() {
 	defer close(d.statusDone)
-	ticker := time.NewTicker(500 * time.Millisecond)
+	// Stay inside the three-second freshness window.
+	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var stream panelStream
 	defer stream.close()
@@ -42,7 +43,7 @@ func (d *Deej) writeStatusLoop() {
 			_, audio.ConfigError = d.config.State()
 			status := RuntimeStatus{time.Now(), d.version, d.serial.Status(), audio}
 			if data, err := json.Marshal(status); err == nil {
-				if err = atomicWrite("logs/status.json", data); err != nil {
+				if err = writeReplacement("logs/status.json", data, false); err != nil {
 					d.logger.Debugw("Write status", "error", err)
 				}
 			}

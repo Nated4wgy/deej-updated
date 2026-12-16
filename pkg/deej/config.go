@@ -254,6 +254,11 @@ func SaveSettings(filename string, s Settings) error {
 	return atomicWrite(filename, out.Bytes())
 }
 func atomicWrite(filename string, data []byte) error {
+	return writeReplacement(filename, data, true)
+}
+
+// Only disposable snapshots skip the explicit flush. Readers always get a complete file.
+func writeReplacement(filename string, data []byte, durable bool) error {
 	f, err := os.CreateTemp(filepath.Dir(filename), ".deej-*")
 	if err != nil {
 		return err
@@ -264,9 +269,11 @@ func atomicWrite(filename string, data []byte) error {
 		f.Close()
 		return err
 	}
-	if err = f.Sync(); err != nil {
-		f.Close()
-		return err
+	if durable {
+		if err = f.Sync(); err != nil {
+			f.Close()
+			return err
+		}
 	}
 	if err = f.Close(); err != nil {
 		return err
