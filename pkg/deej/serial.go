@@ -88,7 +88,7 @@ func (q *latestSliders) take() []SliderMoveEvent {
 			events = append(events, e)
 		}
 	}
-	q.values = map[int]SliderMoveEvent{}
+	clear(q.values)
 	return events
 }
 
@@ -103,6 +103,7 @@ type SerialStatus struct {
 	RawPositions  []uint16  `json:"raw_positions,omitempty"`
 	MaxSaverUs    uint32    `json:"max_saver_us,omitempty"`
 	MinHeapBytes  uint32    `json:"min_heap_bytes,omitempty"`
+	DisplayFailed bool      `json:"display_failed,omitempty"`
 	PanelFeedback bool      `json:"panel_feedback,omitempty"`
 	Positions     []float32 `json:"positions"`
 	LastFrame     time.Time `json:"last_frame"`

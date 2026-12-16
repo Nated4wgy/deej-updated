@@ -34,6 +34,7 @@ type s3Input struct {
 	held          byte
 	displayStyle  bool
 	displayPages  bool
+	displayFailed bool
 	panelFeedback bool
 	maxSaverUs    uint32
 	minHeapBytes  uint32
@@ -82,6 +83,7 @@ func decodeS3Input(report []byte, token uint32) (s3Input, error) {
 		return s3Input{}, errors.New("invalid S3 button state")
 	}
 	input.held = report[24]
+	input.displayFailed = report[25]&16 != 0
 	input.displayStyle = report[25]&1 != 0
 	input.panelFeedback = report[25]&4 != 0
 	if input.panelFeedback {
@@ -313,7 +315,7 @@ func (s *SerialIO) readS3(p s3Connection, id string, cfg Settings) error {
 		}
 		s.mu.Lock()
 		s.status = SerialStatus{Connected: true, Port: "Deej S3", Positions: positions, LastFrame: last,
-			RawPositions: input.positions[:], PanelFeedback: input.panelFeedback,
+			RawPositions: input.positions[:], PanelFeedback: input.panelFeedback, DisplayFailed: input.displayFailed,
 			CustomSaver: input.saver.enabled, SaverKey: upload.key, SaverPercent: upload.progress(input.saver), SaverError: upload.problem,
 			MaxSaverUs: input.maxSaverUs, MinHeapBytes: input.minHeapBytes,
 			DeviceID: strings.TrimPrefix(id, "DEEJ-"), Buttons: input.held,

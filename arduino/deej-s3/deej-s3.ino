@@ -98,6 +98,7 @@ void put32(uint8_t *data, uint32_t value) {
 USBHID hid;
 QueueHandle_t feedbackQueue;
 QueueHandle_t displayQueue;
+bool displayStarted = false;
 QueueHandle_t styleQueue;
 QueueHandle_t pageQueue, saverQueue;
 SemaphoreHandle_t saverLock;
@@ -231,7 +232,9 @@ void sendInput(uint32_t now, uint8_t held) {
   }
   for (int i = 0; i < buttons; ++i) packet[19 + i] = button[i].count;
   packet[23] = held;
-  packet[24] = (saverQueue && saverLock) ? 15 : 7;  // Bit 3 advertises custom animation support.
+  // Windows includes the report ID, so this is report[25] in s3.go.
+  // Bit 4 explicitly signals startup failure. Older firmware leaves it clear.
+  packet[24] = displayStarted ? (1 | 2 | 4 | ((saverQueue && saverLock) ? 8 : 0)) : 16;
   const uint32_t timer = saverStatus.load(std::memory_order_relaxed);
   packet[25] = timer;
   packet[26] = timer >> 8;
@@ -273,7 +276,9 @@ void setup() {
   saverQueue = xQueueCreate(1, sizeof(SaverChunk));
   saverLock = xSemaphoreCreateMutex();
   scanLock = xSemaphoreCreateMutex();
-  if (displayQueue && scanLock) xTaskCreate(runDisplay, "display", 4096, nullptr, 1, nullptr);
+  // Keep HID input working even when the screen cannot start.
+  displayStarted = displayQueue && scanLock && styleQueue && pageQueue &&
+      xTaskCreate(runDisplay, "display", 4096, nullptr, 1, nullptr) == pdPASS;
   if (!feedbackQueue) return;
 
   uint8_t mac[6];
@@ -351,6 +356,6 @@ void loop() {
     if (panelOptions.invert) delta = span - delta;
     state.position[i] = (delta * 100 + span / 2) / span;
   }
-  if (displayQueue) xQueueOverwrite(displayQueue, &state);
+  if (displayStarted) xQueueOverwrite(displayQueue, &state);
   delay(5);
 }
