@@ -2,6 +2,25 @@
 
 Notable user-facing changes to the Windows 11 edition of deej.
 
+## [1.2.1] - 2026-12-27
+
+### Windows
+
+- Fixed a volume jump when a foreground fader and an unmapped fader both controlled the same app. The foreground binding now takes priority for volume, mute and meter readings until it changes or resets.
+- Moved latency calculations off the audio thread and reduced status file writes from twice a second to once a second. The live meter stream keeps its existing update rate.
+- Moved GIF conversion off the settings thread. Previewing a GIF keeps it in memory until you save a display or profile that uses it.
+- Restricted application buttons to local drives and removed missing executable paths from button errors. Existing network assignments need a local replacement.
+- Improved startup error reporting and single-instance checks. Dismissing a crash notice keeps the report and leaves newer reports pending.
+
+### ESP32-S3
+
+- Added a warning in Settings when the display task cannot start. The controller can still send slider and button input. This check cannot diagnose loose display wiring.
+
+### Build and testing
+
+- Added slider spike rejection tests to the Windows workflow and separated release publishing permissions from build and test jobs.
+- Added regression tests for foreground routing, latency tracking, button privacy, GIF saves, startup diagnostics and display startup failure.
+
 ## [1.2.0] - 2026-12-15
 
 ### Windows
