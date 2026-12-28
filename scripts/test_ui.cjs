@@ -10,20 +10,21 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
  try{
   const errors=[];const preview=await browser.newPage({viewport:{width:1536,height:1024}});
   preview.on('pageerror',e=>errors.push(e.message));
-  await preview.evaluate(()=>{
+  const previewVersion='v'+(await fs.readFile(path.join(root,'VERSION'),'utf8')).trim();
+  await preview.evaluate((version)=>{
    const mapping={0:['master'],1:['spotify.exe'],2:['discord.exe'],3:['chrome.exe'],4:['steam.exe']};
    const profile={slider_mapping:mapping,display:{view:'mixer',flip:false,focus_seconds:2,labels:Array(5).fill('')},buttons:Array.from({length:4},(_,slider)=>({kind:'mute_slider',slider,value:''}))};
    window.calls=[];
    window.chrome={webview:{postMessage:msg=>{
     const {id,method,params}=JSON.parse(msg);
     let result;
-    if(method==='initial')result={settings:{...structuredClone(profile),controller:'esp32s3',profiles:[{...structuredClone(profile),name:'Studio'}],noise_reduction:'default'},version:'dev-studio',revision:'1'};
+    if(method==='initial')result={settings:{...structuredClone(profile),controller:'esp32s3',profiles:[{...structuredClone(profile),name:'Studio'}],noise_reduction:'default'},version,revision:'1'};
     if(method==='status')result={live:!window.offline,status:{serial:{connected:true,port:'Deej S3',panel_feedback:true,display_style:true,display_pages:true,custom_saver:true,last_frame:new Date().toISOString(),positions:window.endpoints?[0,1,.5,.25,.75]:[.82,.56,.38,.24,.71]},audio:{windows_levels:[window.pickupTest?45:82,255,12,24,71],config_revision:'1',targets:['firefox.exe'],panel:{token:'token',channels:[.72,.25,0,.045,.55].map((peak,i)=>({active:true,muted:i===2,peak,hold:peak}))}}}};
     if(method==='panel')window.calls.push(params);
     if(method==='levels' && window.stream)result={connected:true,last_frame:new Date().toISOString(),positions:[.42,.56,.38,.24,.71],panel:{token:'token',channels:[{active:true}]}};
     queueMicrotask(()=>window.deejReceive({id,result}));
    }}};
-  });
+  },previewVersion);
   await preview.setContent(html);
   await preview.locator('.mute-key[aria-pressed=true]').waitFor({timeout:5000});
   assert.deepEqual(await preview.locator('.fader-value').allTextContents(),['82%','56%','38%','24%','71%']);
