@@ -12,7 +12,7 @@ const tickMarks = Array.from({length:51},(_,i)=>svg`
  <path transform="rotate(${i*5.4-135} 100 100)" d="M100 12v${i%5?5:8}" stroke-width=${i%5?1:2}/>`);
 const labels = [0,25,50,75,100].map((n,i)=>{
  const angle=(i-2)*Math.PI*0.375;
- return svg`<text x=${100+95*Math.sin(angle)} y=${104-97*Math.cos(angle)+(i===4||i===0?6:0)}>${n}</text>`;
+ return svg`<text x=${100+(i===1||i===3?108:95)*Math.sin(angle)} y=${104-(i===1||i===3?108:97)*Math.cos(angle)+(i===4||i===0?6:0)}>${n}</text>`;
 });
 const dots=Array.from({length:11},()=>html`<i></i>`);
 const speaker=svg`<path d="M2 9h4l6-5v16l-6-5H2z" fill="currentColor" stroke="none"/>`;
@@ -24,14 +24,14 @@ export function renderPanel(model, friendly, assign, mute) {
   const label=key==='master'?'Windows':key?friendly(targets[0]).replace(/\.exe$/i,''):'Assign';
   const icon=icons[key];
   return html`<section class="bay" aria-label=${'Slider '+(id+1)}>
-   <div class="bay-id">${pad(id+1)}<i></i></div>
+   <div class="bay-id">${pad(id+1)}<span class="channel-state"></span></div>
    <div class="instrument" role="meter" aria-label=${'Fader '+(id+1)} aria-valuemin="0" aria-valuemax="100">
     <svg viewBox="0 0 200 183" aria-hidden="true">${tickMarks}${labels}
      <circle class="dial-arc" cx="100" cy="100" r="78" transform="rotate(135 100 100)" pathLength="400"/>
     </svg>
     <div class="dial"><i></i><b>—</b></div>
    </div>
-   <div class="lamps" title="Signal / peak hold"><div>${dots}</div><div>${dots}</div></div>
+   <div class="lamps" aria-hidden="true"><div title="Live signal">${dots}</div><div title="Peak hold">${dots}</div></div>
    <button class="mute-key" disabled aria-label=${'Mute slider '+(id+1)} @click=${()=>mute(id)}>
     <svg viewBox="0 0 24 24">${speaker}<path class="sound" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="silent" d="M16 9l6 6m0-6-6 6"/></svg>
    </button>
@@ -44,7 +44,7 @@ export function renderPanel(model, friendly, assign, mute) {
  render(bays,document.getElementById('bays'));
 }
 
-export function refreshPanel(status, live, fresh, ready) {
+export function refreshPanel(status, live, fresh, ready, snapshotPositions) {
  const {serial={},audio={}}=status;
  const panel=audio.panel;
  const connection=document.getElementById('panel-link');
@@ -58,22 +58,33 @@ export function refreshPanel(status, live, fresh, ready) {
   const meter=bay.querySelector('.instrument');
   const button=bay.querySelector('.mute-key');
   const channel=live && ready && panel?.channels?.[id];
-  const signature=[pct,audio.windows_levels?.[id],ready,channel?.active,channel?.muted,channel?.peak,channel?.hold,!!panel?.token].join('|');
+  // The 50 ms stream may have moved ahead of the Windows snapshot.
+  // Compare only levels sampled with the same rounded fader position.
+  const level = Math.round(snapshotPositions?.[id]*100)===pct ? audio.windows_levels?.[id] : undefined;
+  const signature=[pct,level,ready,channel?.active,channel?.muted,channel?.peak,channel?.hold,!!panel?.token].join('|');
   if(bay.dataset.reading===signature && !bay.dataset.pending)return;
   if(Number(bay.dataset.pending)>performance.now())return;
   delete bay.dataset.pending;
   bay.dataset.reading=signature;
   if(pct===null) meter.removeAttribute('aria-valuenow');
   else meter.setAttribute('aria-valuenow',pct);
-  const level=audio.windows_levels?.[id];
-  meter.title=pct!==null && level<=100?'Physical '+pct+'% · Windows '+level+'%':'Physical position';
+  // The dial always follows the physical fader. A Windows level can differ
+  // during pickup. Missing or mixed levels use the protocol sentinel 255.
+  const hasLevel=ready && live && channel?.active && pct!==null && Number.isFinite(level) && level>=0 && level<=100;
+  const state=bay.querySelector('.channel-state');
+  const muted=!!channel?.muted;
+  const caption=muted?'Muted':hasLevel && level!==pct?'Windows '+level+'%':'';
+  if(state.textContent!==caption) state.textContent=caption;
+  bay.classList.toggle('muted',muted);
+  meter.title=pct===null?'Fader unavailable':'Fader '+pct+'%'+(hasLevel?' · Windows '+level+'%':'');
+  meter.setAttribute('aria-valuetext',meter.title);
   meter.style.setProperty('--angle',((pct||0)*2.7-135)+'deg');
   meter.style.setProperty('--arc',(pct||0)*3+' 400');
   meter.querySelector('b').textContent=pct===null?'—':pct+'%';
 
   button.disabled=!channel?.active || !panel?.token;
   button.title=!ready?'Apply settings first':button.disabled?'No active audio target':channel.muted?'Unmute':'Mute';
-  button.setAttribute('aria-pressed',String(!!channel?.muted));
+  button.setAttribute('aria-pressed',String(muted));
   bay.querySelectorAll('.lamps div').forEach((row,i)=>{
    const value=channel?.[i?'hold':'peak']||0;
    const lit=Math.ceil(11*Math.sqrt(value));

@@ -338,6 +338,7 @@ async function readFrame() {
 function drawFace() {
   if (!model || !document.body.classList.contains('front')) return;
   let status = lastStatus || {};
+  const snapshotPositions = status.serial?.positions;
   if (
     frame &&
     frame.panel.token === status.audio?.panel?.token &&
@@ -351,6 +352,7 @@ function drawFace() {
     live,
     live && serial.connected && Date.now() - Date.parse(serial.last_frame) < 3000,
     panelReady(),
+    snapshotPositions,
   );
 }
 function showFront(on) {
