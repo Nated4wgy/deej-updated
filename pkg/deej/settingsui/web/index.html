@@ -37,10 +37,10 @@
   <svg viewBox="0 0 86 46"><path d="M3 2v42M23 2v42M43 2v42M63 2v42M83 2v42"/><path fill="#eee6da" d="M-2 20H8v6H-2zM18 12h10v6H18zM38 26h10v6H38zM58 16h10v6H58zM78 22h10v6H78z"/></svg>
  </div>
 </div>
-<header><button id="show-panel" class="secondary">← Front panel</button><button type="button" class="theme-button" id="theme"><svg aria-hidden="true"><use href="#moon"/></svg><span>Dark mode</span></button></header>
+<header><button id="show-panel" class="secondary">← Front panel</button><div class="connection-pill" id="connection"><span class="dot"></span><span id="connection-label">Checking connection</span></div><button type="button" class="theme-button" id="theme"><svg aria-hidden="true"><use href="#moon"/></svg><span>Dark mode</span></button></header>
 <main>
 <section class="page active" id="page-mixer">
- <div class="page-heading"><div><h1>Mixer</h1></div><div class="connection-pill" id="connection"><span class="dot"></span><span id="connection-label">Checking connection</span></div></div>
+ <div class="page-heading"><div><h1>Mixer</h1></div></div>
  <div class="profile-bar">
   <label for="profiles">Profile</label><select id="profiles"></select>
   <div class="button-row">
@@ -49,7 +49,7 @@
    <button class="text-button" id="delete-profile">Delete</button>
   </div>
  </div>
- <div class="section-title"><h2>Sliders</h2><button class="text-button" id="add-slider"><svg><use href="#plus"/></svg>Add slider</button></div>
+ <div class="section-title"><h2>Physical sliders</h2><button class="text-button" id="add-slider"><svg><use href="#plus"/></svg>Add slider</button></div>
  <div class="cards" id="cards"></div>
  <div class="pickup-row">
   <label class="check-field"><input type="checkbox" id="pickup" role="switch">Volume pickup</label>
@@ -131,7 +131,7 @@
     <button type="button" id="pause-gif" class="text-button" hidden>Pause</button>
     <small id="gif-details"></small>
    </div>
-   <div class="preview-controls"><label>Try slider<input id="preview-slider" type="range" min="0" max="100" value="64"></label><label>Channel<select id="preview-channel"></select></label></div>
+   <div class="preview-controls"><label>Preview level<input id="preview-slider" type="range" min="0" max="100" value="64"></label><label>Channel<select id="preview-channel"></select></label></div>
   </div>
   <div class="display-labels"><h3>Screen labels</h3><div id="display-labels"></div></div>
  </div>
@@ -151,10 +151,13 @@
  <p id="crash-unavailable" class="error-detail" role="alert" hidden>Settings could not start crash logging. Check write access to logs/crashes.</p>
  <p id="crash-read-failed" class="error-detail" role="alert" hidden>Could not check previous crash reports. Check access to logs/crashes.</p>
  <div class="offline-note" id="crash-available" hidden><p>A crash report is available in logs/crashes. Check it for personal information before sharing.</p><button class="secondary" id="dismiss-crashes" title="Keep reports and dismiss this notice">Dismiss</button></div>
- <div class="diagnostic-grid"><div class="settings-card"><span class="metric-label">MIXER</span><h2 id="diagnostic-engine">Checking</h2><p class="muted" id="diagnostic-serial">Waiting for status</p></div><div class="settings-card"><span class="metric-label">RECEIVED → APPLIED</span><h2 id="diagnostic-p95">—</h2><p class="muted">95th percentile, recent slider changes</p></div></div>
+ <div class="diagnostic-grid"><div class="settings-card"><span class="metric-label">Mixer</span><h2 id="diagnostic-engine">Checking</h2><p class="muted" id="diagnostic-serial">Waiting for status</p></div><div class="settings-card"><span class="metric-label">Slider response</span><h2 id="diagnostic-p95">—</h2><p class="muted">95th percentile, recent slider changes</p></div></div>
  <div class="settings-card" id="panel-stats" hidden>
   <h2>Deej S3 · GMT147SPI</h2>
-  <p class="caption" id="panel-timing"></p>
+  <dl id="panel-timing">
+   <div><dt>Slowest GIF frame since boot</dt><dd id="frame-time"></dd></div>
+   <div><dt>Minimum free memory</dt><dd id="free-memory"></dd></div>
+  </dl>
  </div>
  <div class="settings-card"><h2>Audio targets</h2><div class="target-list" id="diagnostic-targets"></div><p id="audio-error" class="error-detail" hidden></p></div>
  <p class="caption">Response timing starts when Deej receives a slider sample. It excludes controller, USB and audible playback delay.</p>

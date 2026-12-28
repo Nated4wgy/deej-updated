@@ -36,7 +36,7 @@ export function renderDiagnostics(live, connected, fresh, serial, audio) {
     const heap = serial.min_heap_bytes
       ? Math.floor(serial.min_heap_bytes / 1024) + ' KiB'
       : 'Waiting for sample';
-    $('panel-timing').textContent =
-      'Slowest GIF frame since boot · ' + frame + '     /     Minimum free heap · ' + heap;
+    $('frame-time').textContent = frame;
+    $('free-memory').textContent = heap;
   }
 }

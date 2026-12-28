@@ -24,7 +24,7 @@ Both screenshots use the same sample mix. Channel 3 is muted. The orange square 
 
 ## Using the mixer
 
-The front panel shows five physical positions, peak and hold meters, mute buttons and target selectors. Use the gear for detailed assignments. In Settings the top-right button switches between **Silver** and **Graphite**. The tray follows on its next opening. The S3 display has its own colour controls.
+The five on-screen faders mirror the physical sliders. The orange line shows position and the segmented strip shows the audio signal with peak hold. Use the speaker button to mute a channel or the app selector to change its targets. Use the gear for detailed assignments. In Settings the top-right button switches between **Silver** and **Graphite**. The tray follows on its next opening. The S3 display has its own colour controls.
 
 | Control | What it does |
 | --- | --- |
