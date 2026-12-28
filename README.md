@@ -10,7 +10,9 @@ Control Windows audio from your desk. Give a game, a voice call and a music play
 | --- | --- |
 | [![Silver mixer](assets/deej-silver.jpg)](assets/deej-silver.jpg) | [![Graphite mixer](assets/deej-graphite.jpg)](assets/deej-graphite.jpg) |
 
-Both screenshots use the same sample mix. Channel 3 is muted. The orange square beside **deej** stays the same in both themes.
+Both themes show the same sample mix. Discord is muted on channel 3 while its slider stays at 38%.
+
+**Upgrading from v1.2.1?** Only the Windows app needs updating for the new faders. Keep your existing S3 firmware.
 
 ## Get started
 
@@ -24,7 +26,15 @@ Both screenshots use the same sample mix. Channel 3 is muted. The orange square 
 
 ## Using the mixer
 
-The front panel shows five physical positions, peak and hold meters, mute buttons and target selectors. Use the gear for detailed assignments. In Settings the top-right button switches between **Silver** and **Graphite**. The tray follows on its next opening. The S3 display has its own colour controls.
+Move a slider on the controller to change volume. The five on-screen faders are read-only. Each orange line and percentage follows the physical position. The segmented meter beside it follows the sound, so it can fall to zero while the fader stays up. The front panel holds recent peaks briefly.
+
+Select the speaker to mute or unmute a channel. Use the app selector to change its targets, or open the gear and choose **Mixer** to edit several channels together.
+
+![Silver Mixer settings with five faders and app assignments](assets/silver-mixer.png)
+
+In this example, channel 3 is at 38% and Windows reports 12%. With **Volume pickup** enabled, move the slider down to 12% to take control without a jump. If the window is narrow or your controller has a different channel count, Mixer uses a compact list.
+
+Switch between **Silver** and **Graphite** at the top right of Settings. The tray follows on its next opening. The S3 has separate colour controls.
 
 | Control | What it does |
 | --- | --- |
@@ -39,6 +49,10 @@ The front panel shows five physical positions, peak and hold meters, mute button
 ## Display and buttons
 
 Open **Display & buttons** with the S3 selected. Pick Mixer, Slider detail, Connection status, Shortcuts or Microphone. Set labels, colours, screen rotation and how long the large value appears after moving a slider. Use **Flip screen 180°** for an upside-down landscape panel.
+
+![Graphite display settings with a landscape S3 preview and button assignments](assets/graphite-s3.png)
+
+Use **Channel** and **Preview level** to try the colours with sample levels. Select **Save changes** to apply the settings to the connected S3.
 
 Assign each of the four buttons independently. A button can mute a fader group or a single target, open a local application or an HTTP(S) URL, send Play/Pause, cycle display pages, or toggle between two Windows playback devices. For headphones and speakers, choose both outputs while connected and save.
 

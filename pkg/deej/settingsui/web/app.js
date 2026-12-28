@@ -2,7 +2,7 @@ import { renderDiagnostics } from './diagnostics.js';
 import { gifFrameSize, drawGIFFrame } from './frames.js';
 import { snapshot, matchesProfile } from './profiles.js';
 import { native } from './bridge.js';
-import { renderPanel, refreshPanel } from './panel.js';
+import { faderRail, icons, renderPanel, refreshPanel, signalPercent } from './panel.js';
 import { html, render } from 'lit';
 const $ = (id) => document.getElementById(id);
 let audioOutputs = [];
@@ -312,13 +312,17 @@ function cardCount() {
 function panelReady() {
   return !dirty && !saving && !!revision && lastStatus?.audio?.config_revision === revision;
 }
-// Newer tray builds stream just the front-panel data. Keep the status
+// The front panel and settings faders share one stream. Keep the status
 // snapshot as a fallback on reconnect, minimise or version mismatch.
 let frame = null,
   frameTime = 0;
+function metersVisible() {
+  return !document.hidden && (document.body.classList.contains('front') ||
+    $('page-mixer').classList.contains('active'));
+}
 async function readFrame() {
   const token = lastStatus?.audio?.panel?.token;
-  if (!token || !live || document.hidden || !document.body.classList.contains('front')) {
+  if (!token || !live || !metersVisible()) {
     frame = null;
     setTimeout(readFrame, 400);
     return;
@@ -328,7 +332,8 @@ async function readFrame() {
     if (data && data.panel?.token === token) {
       frame = data;
       frameTime = performance.now();
-      drawFace();
+      if (document.body.classList.contains('front')) drawFace();
+      else if ($('page-mixer').classList.contains('active')) updatePositions(lastStatus);
     }
   } catch {
     frame = null;
@@ -338,6 +343,7 @@ async function readFrame() {
 function drawFace() {
   if (!model || !document.body.classList.contains('front')) return;
   let status = lastStatus || {};
+  const snapshotPositions = status.serial?.positions;
   if (
     frame &&
     frame.panel.token === status.audio?.panel?.token &&
@@ -351,6 +357,7 @@ function drawFace() {
     live,
     live && serial.connected && Date.now() - Date.parse(serial.last_frame) < 3000,
     panelReady(),
+    snapshotPositions,
   );
 }
 function showFront(on) {
@@ -410,7 +417,11 @@ function renderCards() {
     const targets = model.slider_mapping[id] || [];
     return html`<article class="slider-card" data-slider=${id}>
       <div class="card-heading">
-        <h3>Slider ${id + 1}</h3>
+        <h3 aria-label=${'Slider '+(id+1)}><span>Slider </span>${String(id + 1).padStart(2,'0')}</h3>
+        <svg class="muted-symbol" viewBox="0 0 24 24" aria-label="Muted" role="img" hidden>
+          <path d="M2 9h4l6-5v16l-6-5H2z" fill="currentColor" stroke="none"/>
+          <path d="M16 9l6 6m0-6-6 6"/>
+        </svg>
         <span class="position">—<small>%</small></span>
       </div>
       <div class="meter-group">
@@ -422,6 +433,7 @@ function renderCards() {
           aria-valuemax="100"
         >
           <div class="meter-fill"></div>
+          ${faderRail}
         </div>
         <small class="level" hidden></small>
       </div>
@@ -430,7 +442,8 @@ function renderCards() {
           ? targets.map(
               (key, index) =>
                 html` <span class="target-chip" title=${key}
-                  ><span class="chip-label">${friendly(key)}</span>
+                  >${Object.hasOwn(icons,key.toLowerCase()) ? html`<svg aria-hidden="true" viewBox="0 0 24 24">${icons[key.toLowerCase()]}</svg>` : null}
+                  <span class="chip-label">${friendly(key)}</span>
                   <button
                     type="button"
                     aria-label=${'Remove ' + friendly(key) + ' from slider ' + (id + 1)}
@@ -457,7 +470,10 @@ function renderCards() {
       </button>
     </article>`;
   });
+  $('cards').classList.toggle('fader-bank', count === 5);
   render(items, $('cards'));
+  // Reused Lit nodes may have changed channels or been rebuilt after editing.
+  $('cards').querySelectorAll('.slider-card').forEach(card=>delete card.dataset.reading);
   renderPanel(model, friendly, panelAssignment, panelMute);
   drawFace();
   $('add-slider').disabled = count >= 32;
@@ -469,18 +485,36 @@ function renderCards() {
   }
 }
 function updatePositions(status) {
-  const serial = status.serial || {};
+  const snapshot = status.serial || {};
+  const current = frame && frame.panel.token === status.audio?.panel?.token &&
+    performance.now() - frameTime < 300 ? frame : null;
+  const serial = current || snapshot;
+  const channels = live && panelReady() ? (current?.panel || status.audio?.panel)?.channels : null;
   const positions = serial.positions || [];
   const fresh = live && serial.connected && Date.now() - Date.parse(serial.last_frame) < 3000;
   document.querySelectorAll('.slider-card').forEach((card) => {
     const id = Number(card.dataset.slider);
     const value = fresh && id < positions.length ? Math.round(positions[id] * 100) : null;
+    const actual = Math.round(snapshot.positions?.[id]*100) === value
+      ? status.audio?.windows_levels?.[id] : undefined;
+    // The LED strip follows the audio signal. Never show the old routing's
+    // signal on an unsaved assignment, even when the fader hasn't moved.
+    const channel = channels?.[id];
+    const muted = !!channel?.muted;
+    const signal = signalPercent(channel);
+    if (card.dataset.signal !== String(signal)) {
+      card.dataset.signal = String(signal);
+      card.style.setProperty('--signal', signal + '%');
+    }
+    const reading = [value,actual,muted].join('|');
+    if (card.dataset.reading === reading) return;
+    card.dataset.reading = reading;
+    card.querySelector('.muted-symbol').toggleAttribute('hidden', !muted);
     card.querySelector('.position').firstChild.nodeValue = value === null ? '—' : String(value);
-    card.querySelector('.meter-fill').style.width = (value || 0) + '%';
+    card.style.setProperty('--position', (value || 0) + '%');
     const meter = card.querySelector('.meter');
     if (value === null) meter.removeAttribute('aria-valuenow');
     else meter.setAttribute('aria-valuenow', String(value));
-    const actual = status.audio?.windows_levels?.[id];
     const level = card.querySelector('.level');
     level.hidden = value === null || !(actual <= 100) || actual === value;
     if (!level.hidden) level.textContent = 'Windows ' + actual + '%';
@@ -1401,7 +1435,7 @@ function updateLive(state) {
       });
   }
   drawFace();
-  if (live && audio.panel?.token && document.body.classList.contains('front') && !document.hidden)
+  if (live && audio.panel?.token && metersVisible())
     native('panel', { token: audio.panel.token, id: 5 }).catch(() => {});
   updateS3Status(serial);
   showActiveOutput();

@@ -2,6 +2,13 @@
 
 Notable user-facing changes to the Windows 11 edition of deej.
 
+## [1.3.0] - 2026-12-28
+
+- The front panel and Mixer settings now share five vertical faders in Silver and Graphite. Each orange line tracks a physical slider on a 0–100 scale.
+- Segmented meters show audio activity. The front panel holds recent peaks briefly and marks muted channels even when the slider is up.
+- Mixer settings show assignments under each fader and a separate Windows level when it differs. Narrow windows and other channel counts use a compact list.
+- Settings keep the controller connection visible while you edit mappings, preview the S3 display or check diagnostics.
+
 ## [1.2.1] - 2026-12-27
 
 ### Windows

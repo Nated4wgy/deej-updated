@@ -10,25 +10,34 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
  try{
   const errors=[];const preview=await browser.newPage({viewport:{width:1536,height:1024}});
   preview.on('pageerror',e=>errors.push(e.message));
-  await preview.evaluate(()=>{
+  const previewVersion='v'+(await fs.readFile(path.join(root,'VERSION'),'utf8')).trim();
+  await preview.evaluate((version)=>{
    const mapping={0:['master'],1:['spotify.exe'],2:['discord.exe'],3:['chrome.exe'],4:['steam.exe']};
    const profile={slider_mapping:mapping,display:{view:'mixer',flip:false,focus_seconds:2,labels:Array(5).fill('')},buttons:Array.from({length:4},(_,slider)=>({kind:'mute_slider',slider,value:''}))};
    window.calls=[];
    window.chrome={webview:{postMessage:msg=>{
     const {id,method,params}=JSON.parse(msg);
     let result;
-    if(method==='initial')result={settings:{...structuredClone(profile),controller:'esp32s3',profiles:[{...structuredClone(profile),name:'Studio'}],noise_reduction:'default'},version:'dev-studio',revision:'1'};
-    if(method==='status')result={live:!window.offline,status:{serial:{connected:true,port:'Deej S3',panel_feedback:true,display_style:true,display_pages:true,custom_saver:true,last_frame:new Date().toISOString(),positions:[.82,.56,.38,.24,.71]},audio:{config_revision:'1',targets:['firefox.exe'],panel:{token:'token',channels:[.72,.25,0,.045,.55].map((peak,i)=>({active:true,muted:i===2,peak,hold:peak}))}}}};
+    if(method==='initial')result={settings:{...structuredClone(profile),controller:'esp32s3',profiles:[{...structuredClone(profile),name:'Studio'}],noise_reduction:'default'},version,revision:'1'};
+    if(method==='status')result={live:!window.offline,status:{serial:{connected:true,port:'Deej S3',panel_feedback:true,display_style:true,display_pages:true,custom_saver:true,last_frame:new Date().toISOString(),positions:window.endpoints?[0,1,.5,.25,.75]:[.82,.56,.38,.24,.71]},audio:{windows_levels:[window.pickupTest?45:82,255,12,24,71],config_revision:'1',targets:['firefox.exe'],panel:{token:'token',channels:[.72,.25,0,.045,.55].map((peak,i)=>({active:true,muted:i===2,peak,hold:peak}))}}}};
     if(method==='panel')window.calls.push(params);
-    if(method==='levels' && window.stream)result={connected:true,last_frame:new Date().toISOString(),positions:[.42,.56,.38,.24,.71],panel:{token:'token',channels:[]}};
+    if(method==='levels' && window.stream)result={connected:true,last_frame:new Date().toISOString(),positions:[.42,.56,.38,.24,.71],panel:{token:'token',channels:[{active:true}]}};
     queueMicrotask(()=>window.deejReceive({id,result}));
    }}};
-  });
+  },previewVersion);
   await preview.setContent(html);
   await preview.locator('.mute-key[aria-pressed=true]').waitFor({timeout:5000});
-  assert.deepEqual(await preview.locator('.dial b').allTextContents(),['82%','56%','38%','24%','71%']);
-  assert.equal(await preview.locator('.bay').nth(2).locator('.lit').count(),0);
-  assert.equal(await preview.locator('.bay').nth(0).locator('.lit').count(),20);
+  assert.deepEqual(await preview.locator('.fader-value').allTextContents(),['82%','56%','38%','24%','71%']);
+  const rails=preview.locator('.instrument');
+  assert.equal(await rails.nth(2).evaluate(el=>el.style.getPropertyValue('--signal')),'0%');
+  assert.deepEqual(await rails.first().evaluate(el=>['--signal','--hold','--position'].map(k=>el.style.getPropertyValue(k))),['85%','85%','82%']);
+  assert.deepEqual(await preview.locator('.channel-state').allTextContents(),['','','Muted','','']);
+  await preview.locator('#edit-mixer').focus();
+  await preview.keyboard.press('Enter');
+  assert.ok(await preview.locator('#show-panel').evaluate(el=>el===document.activeElement));
+  await preview.keyboard.press('Enter');
+  assert.ok(await preview.locator('#edit-mixer').evaluate(el=>el===document.activeElement));
+  await preview.locator('#edit-mixer').evaluate(el=>el.blur());
   await preview.evaluate(()=>document.getAnimations().map(a=>a.finish()));
   for(const mode of ['silver','graphite']){
    await preview.setViewportSize({width:990,height:660});
@@ -57,10 +66,50 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
     await preview.click('#show-panel');
    }
   }
+  await preview.click('#edit-mixer');
+  await preview.click('[data-page="mixer"]');
+  const strips=preview.locator('#cards .slider-card');
+  assert.equal(await strips.count(),5);
+  assert.equal(await strips.nth(2).locator('.muted-symbol').isVisible(),true);
+  assert.equal(await strips.nth(2).getAttribute('data-signal'),'0');
+  assert.equal(await strips.first().getAttribute('data-signal'),'85');
+  for(const width of [1180,880,786]){
+   await preview.setViewportSize({width,height:650});
+   const layout=await strips.evaluateAll(cards=>cards.every(card=>{
+    const rail=card.querySelector('.meter').getBoundingClientRect();
+    const cap=card.querySelector('.fader-cap').getBoundingClientRect();
+    const pct=Number(card.querySelector('.meter').getAttribute('aria-valuenow'));
+    return cap.width>0 && Math.abs(cap.top+cap.height/2-(rail.bottom-rail.height*pct/100))<1 && card.scrollWidth<=card.clientWidth+1;
+   }));
+   assert.ok(layout,'Settings fader alignment at '+width);
+  }
+  await preview.click('#show-panel');
+  await preview.evaluate(()=>window.endpoints=true);
+  await preview.waitForFunction(()=>document.querySelector('.fader-value').textContent==='0%',null,{timeout:3000});
+  assert.equal(await preview.locator('.fader-value').nth(1).textContent(),'100%');
   for(const [width,height] of [[1180,810],[880,610],[786,540],[590,406]]){
    await preview.setViewportSize({width,height});
+   const aligned=await rails.evaluateAll(elements=>elements.every(el=>{
+    const track=el.getBoundingClientRect();
+    const cap=el.querySelector('.fader-cap').getBoundingClientRect();
+    const expected=track.bottom-track.height*Number(el.getAttribute('aria-valuenow'))/100;
+    const bay=el.closest('.bay');
+    return cap.width>0 && Math.abs(cap.top+cap.height/2-expected)<1 &&
+      cap.top>=bay.querySelector('.bay-id').getBoundingClientRect().bottom &&
+      cap.bottom<=bay.querySelector('.channel-state').getBoundingClientRect().top;
+   }));
+   assert.ok(aligned,'Front fader alignment at '+width);
    assert.ok(await preview.locator('#face').evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1),'Panel overflow '+width);
   }
+  await preview.evaluate(()=>{window.endpoints=false;window.pickupTest=true;});
+  await preview.waitForFunction(()=>document.querySelector('.channel-state').textContent==='Windows 45%',null,{timeout:3000});
+  assert.equal(await preview.locator('.fader-value').first().textContent(),'82%');
+  // Exercise a live mismatch before editing assignments disables the panel.
+  await preview.evaluate(()=>window.stream=true);
+  await preview.waitForFunction(()=>document.querySelector('.fader-value').textContent==='42%',null,{timeout:3000});
+  assert.equal(await preview.locator('.channel-state').first().textContent(),'');
+  await preview.evaluate(()=>window.stream=false);
+  await preview.waitForFunction(()=>document.querySelector('.channel-state').textContent==='Windows 45%',null,{timeout:3000});
   await preview.locator('.mute-key').nth(2).click();
   assert.ok(await preview.evaluate(()=>calls.some(c=>c.id===2&&c.token==='token')));
   await preview.locator('.patch').first().click();
@@ -72,10 +121,12 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
   await preview.locator('#edit-mixer').click();
   await preview.locator('#show-panel').click();
   await preview.evaluate(()=>window.stream=true);
-  await preview.waitForFunction(()=>document.querySelector('.dial b').textContent==='42%',null,{timeout:3000});
+  await preview.waitForFunction(()=>document.querySelector('.fader-value').textContent==='42%',null,{timeout:3000});
+  assert.equal(await preview.locator('.channel-state').first().textContent(),'');
   await preview.evaluate(()=>window.offline=true);
   await preview.locator('#panel-start').waitFor({timeout:3000});
-  assert.equal(await preview.locator('.dial b').first().textContent(),'—');
+  assert.equal(await preview.locator('.fader-value').first().textContent(),'—');
+  assert.equal(await preview.locator('.instrument .fader-cap:visible').count(),0);
   await preview.close();
   // A previously saved Graphite preference must apply before the first status reply.
   const restored=await browser.newPage();
